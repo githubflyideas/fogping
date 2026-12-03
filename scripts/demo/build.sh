@@ -1,0 +1,21 @@
+#!/bin/sh
+# Builds the static demo of the web UI into $1 (default dist-demo): the page
+# as shipped, plus demo.js, which answers the page's /api/ requests in the
+# browser from simulated links. Serve the directory as plain files (GitHub Pages).
+set -e
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+out=${1:-$root/dist-demo}
+rm -rf "$out"; mkdir -p "$out/static" "$out/demo"
+cp "$root/static/echarts.min.js" "$out/static/"
+cp "$here/demo.js" "$out/demo/demo.js"
+# The site lives under /fogping/, so the page's one absolute asset path becomes
+# relative; demo.js loads before the page's own script, and a ribbon says what
+# this is.
+sed -e 's#src="/static/echarts.min.js"#src="static/echarts.min.js"#' \
+    -e 's#</title>#</title>\n<script src="demo/demo.js"></script>\n<style>.demo-ribbon{position:sticky;top:0;z-index:100;padding:6px 12px;text-align:center;font:13px system-ui,sans-serif;background:\#1f7a4d;color:\#fff}.demo-ribbon a{color:\#fff;text-decoration:underline}</style>#' \
+    "$root/static/index.html" > "$out/index.html"
+grep -q 'src="static/echarts.min.js"' "$out/index.html" || { echo "build.sh: echarts path not found in static/index.html" >&2; exit 1; }
+grep -q 'demo/demo.js' "$out/index.html" || { echo "build.sh: </title> not found in static/index.html" >&2; exit 1; }
+touch "$out/.nojekyll"
+echo "demo built in $out"
