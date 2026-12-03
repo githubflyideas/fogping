@@ -25,7 +25,7 @@ jobs:
           gocyclo -over 15 web.go stats.go
       - name: OpenAPI spec matches the routes
         run: go test -count=1 -run 'TestOpenAPI|TestAPI' -v .
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: '22', cache: npm, cache-dependency-path: browser/package-lock.json }
       - name: OpenAPI lint
         run: npx --yes @redocly/cli@2.82.0 lint docs/openapi.yaml
