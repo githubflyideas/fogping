@@ -5,7 +5,11 @@
 >
 > *🚫 No Perl. No RRDtool. No Web Server. No Config Files.*
 
-**▶ [Try the live demo (read-only, simulated data)](https://githubflyideas.github.io/fogping/)**
+<br>
+
+### ▶ [Try the live demo (read-only, simulated data)](https://githubflyideas.github.io/fogping/)
+
+<br>
 
 
 <img width="1280" height="720" alt="fogping — a SmokePing-like network latency tool. One binary, embedded SQLite, Web UI." src="docs/images/fogping-hero.gif" />
