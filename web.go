@@ -61,7 +61,13 @@ func (s *sessions) revoke(tok string) {
 }
 
 func serveWeb(cfg *Config, store *Store, run *Runner, users map[string]string) error {
-	return http.ListenAndServe(cfg.Listen, newMux(cfg, store, run, users))
+	srv := &http.Server{
+		Addr:              cfg.Listen,
+		Handler:           newMux(cfg, store, run, users),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	return srv.ListenAndServe()
 }
 
 // webApp holds what the HTTP handlers share. newMux only wires routes; each

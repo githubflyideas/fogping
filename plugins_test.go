@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +27,11 @@ func installPlugin(t *testing.T, name string, tools ...string) {
 		}
 	}
 	dest := t.TempDir()
-	cmd := exec.Command("plugins/install.sh", "-d", dest, name)
+	script, err := filepath.Abs("plugins/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(script, "-d", dest, name)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("install %s: %v\n%s", name, err, out)
 	}
