@@ -50,7 +50,10 @@ func retentionDays(n int) (int, error) {
 }
 
 type TargetCfg struct {
-	ID          int64  `json:"id"`
+	ID int64 `json:"id"`
+	// UID is the target's identity across hosts: kept through export, import and
+	// a copied database. The server assigns it; a client cannot set it.
+	UID         string `json:"uid,omitempty"`
 	Name        string `json:"name"`
 	Type        string `json:"type"` // a registered prober (prober.go); "icmp" when empty
 	Host        string `json:"host"`
@@ -59,6 +62,8 @@ type TargetCfg struct {
 	IntervalSec int    `json:"interval_sec"` // explicit seconds, highest priority
 	// Options are the settings only this type's prober understands (options.go).
 	Options map[string]any `json:"options,omitempty"`
+	// Group is an optional label the dashboard folds targets under.
+	Group string `json:"group,omitempty"`
 }
 
 type ProbeCfg struct {
@@ -75,6 +80,10 @@ func normalizeTarget(t *TargetCfg) error {
 	t.Host = strings.TrimSpace(t.Host)
 	t.Name = strings.TrimSpace(t.Name)
 	t.Pace = strings.TrimSpace(t.Pace)
+	t.Group = strings.Join(strings.Fields(t.Group), " ")
+	if utf8.RuneCountInString(t.Group) > 64 || strings.ContainsFunc(t.Group, unicode.IsControl) {
+		return fmt.Errorf("group must be at most 64 printable characters")
+	}
 	if t.Type == "" {
 		t.Type = typeICMP
 	}

@@ -21,7 +21,7 @@ var (
 )
 
 func (s *Store) ActiveTargets() ([]TargetCfg, error) {
-	rows, err := s.db.Query(`SELECT id,name,type,host,port,pace,interval_sec,options
+	rows, err := s.db.Query(`SELECT id,uid,name,type,host,port,pace,interval_sec,options,grp
 	                           FROM targets WHERE active=1 ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -31,7 +31,7 @@ func (s *Store) ActiveTargets() ([]TargetCfg, error) {
 	for rows.Next() {
 		var t TargetCfg
 		var opts string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Type, &t.Host, &t.Port, &t.Pace, &t.IntervalSec, &opts); err != nil {
+		if err := rows.Scan(&t.ID, &t.UID, &t.Name, &t.Type, &t.Host, &t.Port, &t.Pace, &t.IntervalSec, &opts, &t.Group); err != nil {
 			return nil, err
 		}
 		t.Options = decodeOptions(opts)
@@ -47,31 +47,42 @@ func (s *Store) TargetRows() (int, error) {
 	return n, err
 }
 
-const upsertTarget = `INSERT INTO targets(name,type,host,port,pace,interval_sec,options,active)
-VALUES(?,?,?,?,?,?,?,1)
+// newUID is the SQL for a fresh target identity: 32 hex digits, the same shape
+// migration 4 gave every row that existed before it.
+const newUID = `lower(hex(randomblob(16)))`
+
+// upsertTarget inserts a target, or reactivates a deleted one of the same name.
+// A reactivated row keeps its uid: it is the same target coming back. The first
+// parameter is a uid to give a new row (an import that carries one); empty asks
+// for a fresh one.
+const upsertTarget = `INSERT INTO targets(uid,name,type,host,port,pace,interval_sec,options,grp,active)
+VALUES(COALESCE(NULLIF(?,''),` + newUID + `),?,?,?,?,?,?,?,?,1)
 ON CONFLICT(name) DO UPDATE SET type=excluded.type, host=excluded.host, port=excluded.port,
-  pace=excluded.pace, interval_sec=excluded.interval_sec, options=excluded.options, active=1`
+  pace=excluded.pace, interval_sec=excluded.interval_sec, options=excluded.options, grp=excluded.grp, active=1`
+
+func upsertArgs(uid string, t TargetCfg) []any {
+	return []any{uid, t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group}
+}
 
 // CreateTarget adds a target, or reactivates a deleted one of the same name. It
 // refuses to overwrite an active target: that's what UpdateTarget is for.
 func (s *Store) CreateTarget(t TargetCfg) (TargetCfg, error) {
-	res, err := s.db.Exec(upsertTarget+` WHERE targets.active=0`,
-		t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options))
+	res, err := s.db.Exec(upsertTarget+` WHERE targets.active=0`, upsertArgs("", t)...)
 	if err != nil {
 		return t, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return t, errNameTaken
 	}
-	err = s.db.QueryRow(`SELECT id FROM targets WHERE name=?`, t.Name).Scan(&t.ID)
+	err = s.db.QueryRow(`SELECT id, uid FROM targets WHERE name=?`, t.Name).Scan(&t.ID, &t.UID)
 	return t, err
 }
 
 // UpdateTarget rewrites an active target by id. Renames keep the id, so they keep history.
 func (s *Store) UpdateTarget(t TargetCfg) (TargetCfg, error) {
-	res, err := s.db.Exec(`UPDATE targets SET name=?,type=?,host=?,port=?,pace=?,interval_sec=?,options=?
+	res, err := s.db.Exec(`UPDATE targets SET name=?,type=?,host=?,port=?,pace=?,interval_sec=?,options=?,grp=?
 	                        WHERE id=? AND active=1`,
-		t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.ID)
+		t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group, t.ID)
 	var se sqlite3.Error
 	if errors.As(err, &se) && se.ExtendedCode == sqlite3.ErrConstraintUnique {
 		var active bool
@@ -87,7 +98,8 @@ func (s *Store) UpdateTarget(t TargetCfg) (TargetCfg, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return t, errNotFound
 	}
-	return t, nil
+	err = s.db.QueryRow(`SELECT uid FROM targets WHERE id=?`, t.ID).Scan(&t.UID)
+	return t, err
 }
 
 // DeactivateTarget stops probing; rounds stay until retention removes them.
@@ -133,8 +145,19 @@ func (s *Store) ImportTargets(ts []TargetCfg) error {
 	}
 	defer tx.Rollback() // no-op after Commit
 	for _, t := range ts {
-		res, err := tx.Exec(upsertTarget+` WHERE targets.active=0`,
-			t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options))
+		// A uid from the file is kept only when no row here has it already: two
+		// rows with one identity would be the same target twice.
+		uid := t.UID
+		if uid != "" {
+			var n int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM targets WHERE uid=?`, uid).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				uid = ""
+			}
+		}
+		res, err := tx.Exec(upsertTarget+` WHERE targets.active=0`, upsertArgs(uid, t)...)
 		if err != nil {
 			return fmt.Errorf("%q: %w", t.Name, err)
 		}

@@ -65,12 +65,13 @@ These are enforced by tests (`api_test.go`): code that breaks one does not pass 
 | GET | /api/version | none / session | `{"version"}` for everyone; with a session (or no login configured) also `retention_days`, `hot_days`, `editable`. |
 | GET | /api/probe-types | session | The probe types this fogping can run, in display order: `[{"type", "label", "uses_port", "options"}]`; `options` are the type's own settings ([spec](OPTIONS.md)). The UI builds its type filter and form from it. |
 | GET | /api/targets | session | Every target with its last-hour and last-day summary. |
-| POST | /api/targets | session, `--edit` | Create a target. Unknown fields are refused. Body fields: `name`, `type`, `host`, `port`, `pace`, `interval_sec`, and `options` (an object; keys per [the type's spec](OPTIONS.md)). |
+| POST | /api/targets | session, `--edit` | Create a target. Unknown fields are refused. Body fields: `name`, `type`, `host`, `port`, `pace`, `interval_sec`, `options` (an object; keys per [the type's spec](OPTIONS.md)), and `group` (optional dashboard group, at most 64 characters). Every target gets a `uid` from the server. |
 | PUT | /api/targets/{id} | session, `--edit` | Replace a target. |
 | DELETE | /api/targets/{id} | session, `--edit` | Delete a target (its history is kept). |
 | GET | /api/targets/export | session | The target list as a `netping-targets` file ([format](targets-format.md)). |
 | POST | /api/targets/import | session, `--edit` | Import a `netping-targets` file. `?dry_run=1` reports without applying. |
 | GET | /api/series | session | Rounds for one target: `?target=NAME` and either `?minutes=N` or `?from=&to=` (Unix seconds). |
+| GET | /api/summary | session | Every target's status and dashboard row in one call, worst first: `?window=4h` (1m to 24h). See below. |
 | GET | /api/stats | bearer token | Per-target summary of the last 5 minutes, for Zabbix. Exists only with `--zabbix` ([template](../zabbix/template_fogping/7.0/README.md)). |
 
 "session" means: a signed-in session when fogping was started with a login,
@@ -89,7 +90,38 @@ milliseconds, `b` true when the round was flagged as a loss burst, `z` the robus
 z-score behind that flag. Longer windows are `hourly`: one bucket per hour —
 `q` min/p50/p90/p99/max in ms (absent when every packet was lost), `loss`
 percent of packets lost, `n` rounds in the bucket, `bursts` flagged rounds.
+Since 1.7 a bucket also has `fog` (p10/p25/p50/p75/p90 in ms, the fog chart's
+bands), `p95`, `jitter` (mean, ms) and `max_loss` (the worst single round's
+loss, percent). Buckets rolled up by an older fogping do not have them.
 
 A round that could not be measured at all (DNS failed, no ICMP socket) has `s: 0`
 and `e` set to the reason. It is not loss: it is left out of every statistic, and
 `/api/targets` and `/api/stats` count such rounds apart as `probe_errors`.
+
+## `/api/summary`
+
+```json
+{"window": 14400, "counts": {"loss": 1, "ok": 31},
+ "targets": [{"id": 3, "uid": "9f…", "name": "tokyo-ix-01", "group": "ix", "type": "icmp",
+              "addr": "203.0.113.14", "status": "loss", "p50": 57.9, "p95": 88.4,
+              "jitter": 12.6, "loss_pct": 6.2, "bursts": 2, "rounds": 240,
+              "hours": [0, 0, null, 3.5]}]}
+```
+
+`status` says whether the link is bad now, from the last few rounds whatever the
+window:
+
+| `status` | Meaning |
+|---|---|
+| `down` | The latest measured round got no reply. |
+| `loss` | Each of the last 3 measured rounds lost packets. |
+| `jitter` | Latency (p95) or jitter of the last 3 rounds is far above the target's own last 4 hours (robust z-score 3.5, and at least 1 ms). |
+| `ok` | None of the above. |
+| `nodata` | Nothing measured yet, or every recent round failed to probe (`probe_error` says why). |
+
+Targets come worst first: by status in that order, then loss, then p95. `p50`,
+`p95`, `jitter` (ms) and `loss_pct` cover the window and are `null` when it holds
+no measured round. `hours` is the last 24 clock hours, oldest first and the
+current hour last: the worst single round's loss in percent, `null` for an hour
+with nothing measured.
+

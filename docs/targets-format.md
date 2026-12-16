@@ -45,6 +45,8 @@ later version can add optional fields without breaking older readers.
 | `name` | no | What the chart shows. At most 64 printable characters, unique within one installation. Empty means the address: `host` for ping, `host:port` for tcp. |
 | `pace` | no | `"fast"` (every 15 s), `"normal"` (60 s, the default) or `"slow"` (300 s). |
 | `interval` | no | Seconds between rounds, 1-86400, overriding the pace. `0` or absent means "use the pace". |
+| `group` | no | A group the dashboard folds the target under. At most 64 printable characters; runs of spaces become one. |
+| `uid` | no | The target's identity, 32 hex digits. Export writes it so a list moved to another host (a new cluster leader) keeps it. On import it is kept when no target there has it already, and a fresh one is given otherwise. |
 
 `options` is an object of settings that only some types take. Today that is `http`:
 
@@ -69,7 +71,7 @@ cannot create a target the editor could not.
 `GET /api/targets/export` returns the file as a download named
 `pingping-targets-YYYYMMDD.json` or `fogping-targets-YYYYMMDD.json`.
 
-- Only the fields above are written: no ids, history, accounts, settings or
+- Only the fields above are written: no row ids, history, accounts, settings or
   secrets.
 - Only active targets, in the order they were created, so exporting an unchanged
   list twice gives the same `targets` array.

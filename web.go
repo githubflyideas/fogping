@@ -97,6 +97,7 @@ func buildMux(cfg *Config, store *Store, run *Runner, users map[string]string) *
 	a.registerInfo(mux)
 	a.registerTargets(mux)
 	mux.HandleFunc("GET /api/series", a.guard(a.handleSeries))
+	mux.HandleFunc("GET /api/summary", a.guard(a.handleSummary))
 	registerStats(mux, cfg.StatsToken, store, run)
 	return mux
 }
@@ -237,7 +238,9 @@ func (a *webApp) registerInfo(mux *http.ServeMux) {
 // targetItem is one row of GET /api/targets.
 type targetItem struct {
 	ID          int64          `json:"id"`
+	UID         string         `json:"uid"`
 	Name        string         `json:"name"`
+	Group       string         `json:"group,omitempty"`
 	Type        string         `json:"type"`
 	Host        string         `json:"host"`
 	Port        int            `json:"port"`
@@ -270,7 +273,7 @@ func (a *webApp) targetItem(t TargetCfg, now time.Time) targetItem {
 	rec := a.store.Recent(t.Name, now.Add(-time.Hour).Unix())
 	down, probeErr := latestState(rec)
 	return targetItem{
-		ID: t.ID, Name: t.Name, Type: t.Type, Host: t.Host, Port: t.Port, Addr: targetAddr(t),
+		ID: t.ID, UID: t.UID, Name: t.Name, Group: t.Group, Type: t.Type, Host: t.Host, Port: t.Port, Addr: targetAddr(t),
 		IntervalSec: int(iv.Seconds()), IntervalSet: t.IntervalSec, Pace: pace, Options: t.Options, Down: down, ProbeError: probeErr,
 		Last1h:  calcStats(rec),
 		Last24h: calcStats(a.store.Recent(t.Name, now.Add(-24*time.Hour).Unix())),
@@ -359,7 +362,7 @@ func badTargetJSON(w http.ResponseWriter, err error) {
 	}
 	msg := "bad JSON: " + err.Error()
 	if f, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
-		msg = "unknown field " + f + "; accepted fields: id, name, type, host, port, pace, interval_sec, options"
+		msg = "unknown field " + f + "; accepted fields: id, name, type, host, port, pace, interval_sec, options, group"
 	}
 	jsonErr(w, http.StatusBadRequest, msg)
 }
