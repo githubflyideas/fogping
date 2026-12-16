@@ -94,6 +94,9 @@
   /* Top bar */
   .topbar { position:sticky; top:0; z-index:30; height:var(--topbar-height); display:flex; align-items:center;
             gap:var(--space-4); padding:0 var(--space-4); background:var(--surface-1); border-bottom:1px solid var(--line); }
+  .brand-logo { display:block; max-height:24px; max-width:200px; object-fit:contain; }
+  .logo-prev { display:flex; align-items:center; min-height:40px; padding:8px 12px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-2); min-width:200px; }
+  .logo-prev img { max-height:32px; max-width:240px; }
   .wordmark { font-size:16px; font-weight:700; letter-spacing:.04em; color:var(--ink); line-height:1; }
   .probe { font-family:var(--font-mono); font-size:12px; color:var(--ink-muted); }
   .search { width:min(320px, 32vw); margin-left:var(--space-4); }
@@ -232,7 +235,8 @@
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 <header class="topbar">
-  <span class="wordmark">FOGPING</span>
+  <span class="wordmark" id="wordmark">FOGPING</span>
+  <img class="brand-logo" id="brandLogo" alt="" hidden>
   <span class="probe">fogping <span id="ver"></span></span>
   <label class="sr-only" for="q" data-i18n="search">Search</label>
   <input class="field search" id="q" type="search" autocomplete="off" data-i18n-ph="searchPh" placeholder="Search targets">
@@ -409,6 +413,18 @@
         </div>
         <p class="hint" style="margin-top:12px" data-i18n="styleHint"></p>
       </div>
+      <div class="card" id="logoCard" data-tab="branding">
+        <h2 data-i18n="logoTitle">Logo</h2>
+        <p class="locked" id="logoLocked" data-i18n="logoLocked"></p>
+        <p class="hint" data-i18n="logoHint"></p>
+        <div class="row" style="margin-top:12px">
+          <div class="logo-prev" id="logoPrev"></div>
+          <input type="file" id="logoFile" accept="image/png,image/jpeg,image/gif" hidden>
+          <button class="btn" type="button" id="logoUpload" data-i18n="logoUpload">Upload</button>
+          <button class="btn danger" type="button" id="logoRemove" data-i18n="logoRemove">Remove</button>
+          <span class="err" id="logoErr" role="alert"></span>
+        </div>
+      </div>
       <div class="card" id="brandCard" data-tab="branding">
         <h2 data-i18n="brandTitle">Header and footer</h2>
         <p class="locked" id="brandLocked" data-i18n="brandLocked"></p>
@@ -507,7 +523,10 @@ const DICT = {
     codeOnce: '加入码只显示这一次，{0} 前有效，可加入 {1} 次。在要加入的机器上运行：',
     themeDusk: '暮色', tabGeneral: '常规', tabCoffee: 'Buy me a coffee', tabStyle: '样式与品牌',
     styleTitle: '界面样式', styleHint: '主题只保存在本浏览器里。', styleLocked: '「暮色」主题需在注册后使用。',
-    brandLocked: '自定义页眉和页脚需在注册后保存。fogping 的 Logo 固定不变。',
+    brandLocked: '自定义页眉和页脚需在注册后保存。',
+    logoTitle: 'Logo', logoHint: '替换顶栏的 FOGPING 字标。PNG、JPEG 或 GIF，不超过 256 KB，高度建议 48 像素。',
+    logoLocked: '未注册时使用 fogping 自带的字标；自定义 Logo 需在注册后上传。', logoNone: '未设置，使用 fogping 自带的字标',
+    logoUpload: '上传', logoRemove: '删除', logoBig: '文件超过 256 KB。',
     regTitle: '注册', regStatus: '状态', regNone: '未注册', regActive: '已注册', regExpiredS: '已过期', regTo: '注册给',
     regNodes: '集群节点上限', regId: '注册号', regExpires: '有效期至', regNever: '长期有效', regProblem: '问题',
     regHint: '注册后：集群可超过 3 个节点、多一个「暮色」主题、可自定义页眉和页脚，「Buy me a coffee」标签页变成「样式与品牌」。单机使用不需要注册。',
@@ -567,7 +586,10 @@ const DICT = {
     codeOnce: '参加コードは今回だけ表示されます。{0} まで有効、{1} 回参加できます。参加するマシンで実行してください：',
     themeDusk: '夕暮れ', tabGeneral: '一般', tabCoffee: 'Buy me a coffee', tabStyle: 'スタイルとブランド',
     styleTitle: '画面スタイル', styleHint: 'テーマはこのブラウザにだけ保存されます。', styleLocked: '「夕暮れ」テーマは登録後に使えます。',
-    brandLocked: 'ヘッダーとフッターのカスタマイズは登録後に保存できます。fogping のロゴは変更できません。',
+    brandLocked: 'ヘッダーとフッターのカスタマイズは登録後に保存できます。',
+    logoTitle: 'ロゴ', logoHint: '上部バーの FOGPING ロゴを置き換えます。PNG・JPEG・GIF、256 KB まで。高さ 48 ピクセル程度がおすすめです。',
+    logoLocked: '登録前は fogping 標準のロゴです。独自のロゴは登録後にアップロードできます。', logoNone: '未設定：fogping 標準のロゴ',
+    logoUpload: 'アップロード', logoRemove: '削除', logoBig: '256 KB を超えています。',
     regTitle: '登録', regStatus: '状態', regNone: '未登録', regActive: '登録済み', regExpiredS: '期限切れ', regTo: '登録先',
     regNodes: 'クラスターのノード上限', regId: '登録番号', regExpires: '有効期限', regNever: '無期限', regProblem: '問題',
     regHint: '登録すると、クラスターで 4 ノード以上を使え、「夕暮れ」テーマとヘッダー・フッターのカスタマイズが加わり、「Buy me a coffee」タブが「スタイルとブランド」になります。単独での利用に登録は要りません。',
@@ -627,7 +649,10 @@ const DICT = {
     codeOnce: 'The join code is shown this once. Valid until {0}, for {1} join(s). On the host that joins, run:',
     themeDusk: 'Dusk', tabGeneral: 'General', tabCoffee: 'Buy me a coffee', tabStyle: 'Style and branding',
     styleTitle: 'Page style', styleHint: 'The theme is kept in this browser only.', styleLocked: 'The Dusk theme comes with registration.',
-    brandLocked: 'A custom header and footer are saved only after registration. The fogping logo stays as it is.',
+    brandLocked: 'A custom header and footer are saved only after registration.',
+    logoTitle: 'Logo', logoHint: 'Replaces the FOGPING wordmark in the top bar. PNG, JPEG or GIF, up to 256 KB; about 48 pixels high works well.',
+    logoLocked: 'Without registration the fogping wordmark is shown; a logo of your own can be uploaded once registered.', logoNone: 'Not set: the fogping wordmark',
+    logoUpload: 'Upload', logoRemove: 'Remove', logoBig: 'The file is larger than 256 KB.',
     regTitle: 'Registration', regStatus: 'Status', regNone: 'not registered', regActive: 'registered', regExpiredS: 'expired', regTo: 'Registered to',
     regNodes: 'Cluster node limit', regId: 'Key id', regExpires: 'Valid until', regNever: 'no expiry', regProblem: 'Problem',
     regHint: 'Registration lifts the 3-node cluster limit, adds the Dusk theme and a custom header and footer, and the Buy me a coffee tab becomes Style and branding. A single host needs no registration.',
@@ -689,6 +714,12 @@ function wmed(arr) {
 async function getJSON(url) {
   const res = await fetch(url);
   if (res.status === 401) { location.href = '/login'; throw new Error('sign in'); }
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  return d;
+}
+async function sendBody(method, url, body, type) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': type }, body });
   const d = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
   return d;
@@ -1355,6 +1386,15 @@ function renderRegistration() {
   $('brandForm').querySelectorAll('input,button').forEach(e => { e.disabled = !info.editable || !reg.registered; });
   if (!reg.registered) { $('bHead').value = ''; $('bFoot').value = ''; }
   $('brandLocked').hidden = !!reg.registered; $('styleLocked').hidden = !!reg.registered;
+  $('logoLocked').hidden = !!reg.registered;
+  $('logoUpload').disabled = !info.editable || !reg.registered;
+  $('logoRemove').hidden = !branding.logo; $('logoRemove').disabled = !info.editable;
+  const prev = $('logoPrev');
+  if (branding.logo) {
+    if (!prev.firstChild || prev.firstChild.dataset.tag !== branding.logo) {
+      const img = el('img'); img.alt = ''; img.dataset.tag = branding.logo; img.src = logoURL(); prev.replaceChildren(img);
+    }
+  } else prev.replaceChildren(el('span', 'hint', T('logoNone')));
 }
 // What registration changes on every page: the Dusk theme, the header and
 // footer lines, and the name of the last settings tab.
@@ -1365,6 +1405,10 @@ function applyRegistration() {
   if (!on && document.documentElement.dataset.theme === 'dusk') document.documentElement.dataset.theme = 'light';
   const line = (id, text) => { $(id).hidden = !(on && text); $(id).textContent = on ? (text || '') : ''; };
   line('brandHead', branding.header); line('brandFoot', branding.footer);
+  // The custom logo replaces the wordmark while registered.
+  const logo = $('brandLogo'), custom = !!branding.logo; // empty while not registered
+  if (custom && logo.dataset.tag !== branding.logo) { logo.dataset.tag = branding.logo; logo.src = logoURL(); logo.alt = 'logo'; }
+  logo.hidden = !custom; $('wordmark').hidden = custom;
 }
 async function loadRegistration() {
   try { reg = await getJSON('/api/registration'); } catch (e) { /* keep the last known */ }
@@ -1389,6 +1433,25 @@ $('regRemove').addEventListener('click', async () => {
     await Promise.all([loadRegistration(), loadCluster()]); applyRegistration(); renderSettings();
   }
   catch (err) { $('regErr').textContent = err.message; }
+});
+const logoURL = () => '/api/branding/logo?v=' + encodeURIComponent(branding.logo);
+$('logoUpload').addEventListener('click', () => $('logoFile').click());
+$('logoFile').addEventListener('change', async () => {
+  const f = $('logoFile').files[0]; $('logoFile').value = '';
+  $('logoErr').textContent = '';
+  if (!f) return;
+  if (f.size > 256 * 1024) { $('logoErr').textContent = T('logoBig'); return; }
+  try {
+    branding = await sendBody('PUT', '/api/branding/logo', f, f.type || 'application/octet-stream');
+    applyRegistration(); renderRegistration();
+  } catch (err) { $('logoErr').textContent = err.message; }
+});
+$('logoRemove').addEventListener('click', async () => {
+  $('logoErr').textContent = '';
+  try {
+    branding = await sendJSON('DELETE', '/api/branding/logo');
+    applyRegistration(); renderRegistration();
+  } catch (err) { $('logoErr').textContent = err.message; }
 });
 $('brandForm').addEventListener('submit', async e => {
   e.preventDefault();

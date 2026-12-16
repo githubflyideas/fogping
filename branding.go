@@ -1,8 +1,9 @@
 package main
 
 // The registered extras that live on the server: a custom header and footer
-// line, shown on every page of the web interface (docs/REGISTRATION.md). The
-// extra theme is a browser setting and lives in static/index.html.
+// line, shown on every page of the web interface, and a custom logo (logo.go;
+// docs/REGISTRATION.md). The extra theme is a browser setting and lives in
+// static/index.html.
 
 import (
 	"errors"
@@ -25,6 +26,33 @@ const (
 type Branding struct {
 	Header string `json:"header"`
 	Footer string `json:"footer"`
+}
+
+// brandingView is what GET /api/branding returns: the text, and the custom
+// logo's tag (empty for none), which changes with the logo.
+type brandingView struct {
+	Branding
+	Logo string `json:"logo"`
+}
+
+// writeBranding answers with the branding as shown now: empty while not
+// registered.
+func (a *webApp) writeBranding(w http.ResponseWriter) {
+	v := brandingView{}
+	if a.cfg.Reg.active(time.Now()) {
+		var err error
+		if v.Branding, err = a.store.branding(); err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		_, b, err := a.store.logo()
+		if err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		v.Logo = logoTag(b)
+	}
+	writeJSON(w, v)
 }
 
 func normalizeLine(field, v string, max int) (string, error) {
@@ -70,7 +98,7 @@ func (s *Store) setBranding(b Branding) error {
 	return tx.Commit()
 }
 
-var errNotRegistered = errors.New("the custom header and footer come with registration (Settings, Registration)")
+var errNotRegistered = errors.New("the custom logo, header and footer come with registration (Settings, Registration)")
 
 func (a *webApp) registerRegistration(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/registration", a.guard(func(w http.ResponseWriter, r *http.Request) {
@@ -90,18 +118,9 @@ func (a *webApp) registerRegistration(mux *http.ServeMux) {
 	}))
 	// Branding shows only while registered, so an expired key takes it away
 	// without deleting what was typed.
-	mux.HandleFunc("GET /api/branding", a.guard(func(w http.ResponseWriter, r *http.Request) {
-		b := Branding{}
-		if a.cfg.Reg.active(time.Now()) {
-			var err error
-			if b, err = a.store.branding(); err != nil {
-				jsonErr(w, http.StatusInternalServerError, err.Error())
-				return
-			}
-		}
-		writeJSON(w, b)
-	}))
+	mux.HandleFunc("GET /api/branding", a.guard(func(w http.ResponseWriter, r *http.Request) { a.writeBranding(w) }))
 	mux.HandleFunc("PUT /api/branding", a.write(a.putBranding))
+	a.registerLogo(mux)
 }
 
 func (a *webApp) installRegistration(w http.ResponseWriter, r *http.Request, _ int64) {
@@ -146,5 +165,5 @@ func (a *webApp) putBranding(w http.ResponseWriter, r *http.Request, _ int64) {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, b)
+	a.writeBranding(w)
 }

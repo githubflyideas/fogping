@@ -252,7 +252,7 @@ func TestRegistrationAndBrandingAPI(t *testing.T) {
 		t.Errorf("header at the limit: %d", w.Code)
 	}
 	apiCall(h, "PUT", "/api/branding", `{"header":"Acme","footer":"Foot"}`, "", "")
-	if w := apiCall(h, "GET", "/api/branding", "", "", ""); w.Body.String() != "{\"header\":\"Acme\",\"footer\":\"Foot\"}\n" {
+	if w := apiCall(h, "GET", "/api/branding", "", "", ""); w.Body.String() != "{\"header\":\"Acme\",\"footer\":\"Foot\",\"logo\":\"\"}\n" {
 		t.Fatalf("GET branding: %q", w.Body)
 	}
 

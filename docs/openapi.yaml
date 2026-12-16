@@ -605,13 +605,13 @@ paths:
     get:
       tags: [registration]
       operationId: getBranding
-      summary: The custom header and footer lines. Empty while not registered.
+      summary: The custom header and footer lines and the logo's tag. Empty while not registered.
       responses:
         "200":
-          description: Header and footer, plain text.
+          description: Header and footer, plain text, and the logo's tag.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Branding" }
+              schema: { $ref: "#/components/schemas/BrandingView" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
     put:
@@ -628,13 +628,68 @@ paths:
           description: Saved, as stored (trimmed).
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Branding" }
+              schema: { $ref: "#/components/schemas/BrandingView" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "413": { $ref: "#/components/responses/TooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/branding/logo:
+    get:
+      tags: [registration]
+      operationId: getLogo
+      summary: The custom logo image. 404 when none is set or while not registered.
+      responses:
+        "200":
+          description: The image, with an ETag that matches `logo` in GET /api/branding.
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+        "304": { description: Not modified (If-None-Match). }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No custom logo is set, or the instance is not registered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [registration]
+      operationId: setLogo
+      summary: Set the custom logo (registered, needs `--edit`).
+      description: "The body is the image: PNG, JPEG or GIF, at most 256 KB and 2048 pixels a side. SVG is refused."
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/gif: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandingView" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+    delete:
+      tags: [registration]
+      operationId: deleteLogo
+      summary: Remove the custom logo (needs `--edit`).
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandingView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
 components:
   securitySchemes:
     session:
@@ -977,6 +1032,12 @@ components:
       properties:
         header: { type: string, maxLength: 120, description: "Plain text, one line." }
         footer: { type: string, maxLength: 240, description: "Plain text, one line." }
+    BrandingView:
+      type: object
+      properties:
+        header: { type: string }
+        footer: { type: string }
+        logo: { type: string, description: "Changes with the custom logo; empty for none. GET /api/branding/logo serves it." }
     ClusterInfo:
       type: object
       required: [role]

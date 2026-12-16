@@ -102,6 +102,9 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
 // server's leader trusts.
 const GOLDEN = 'FPK1.eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJsaWNlbnNlZSI6IkV4YW1wbGUgTmV0d29ya3MiLCJub2RlcyI6MTAsImlzc3VlZCI6MTc2NTg0MzIwMCwiZXhwaXJlcyI6MH0.LFGDcReKBArYmqimEakGqA9hHp3dr0hTV5SHtmlgjRXkCU1puYS7v5CcUgT0KQleGfK1JMPlGlujvaK3EubdBA';
 
+// A 1 × 1 PNG.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+
 test('registration turns the extras on and off', {timeout: 180000}, async () => {
   const {child, leader} = await startCluster();
   const browser = await chromium.launch();
@@ -116,6 +119,9 @@ test('registration turns the extras on and off', {timeout: 180000}, async () => 
     assert.equal(await tab.getAttribute('aria-current'), 'page');
     assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isDisabled(), 'Dusk locked unregistered');
     assert.ok(await p.locator('#bHead').isDisabled(), 'header locked unregistered');
+    assert.ok(await p.locator('#logoUpload').isDisabled(), 'logo locked unregistered');
+    assert.ok(await p.locator('#logoLocked').isVisible());
+    assert.ok(await p.locator('#wordmark').isVisible());
     assert.ok(await p.locator('#regCard').isHidden(), 'one tab at a time');
 
     await p.getByRole('link', {name: 'Registration'}).click();
@@ -155,6 +161,20 @@ test('registration turns the extras on and off', {timeout: 180000}, async () => 
     await tab.locator('text=Style and branding').waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dusk');
 
+    // A logo of their own replaces the wordmark; an SVG is refused.
+    assert.ok(await p.locator('#logoLocked').isHidden());
+    await p.locator('#logoFile').setInputFiles({name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')});
+    await p.locator('#logoErr', {hasText: /PNG, JPEG or GIF/}).waitFor();
+    // Too large is said at once, without sending it.
+    await p.locator('#logoFile').setInputFiles({name: 'big.png', mimeType: 'image/png', buffer: Buffer.concat([PNG, Buffer.alloc(300 << 10)])});
+    await p.locator('#logoErr', {hasText: 'The file is larger than 256 KB.'}).waitFor();
+    await p.locator('#logoFile').setInputFiles({name: 'logo.png', mimeType: 'image/png', buffer: PNG});
+    await p.locator('#brandLogo').waitFor();
+    assert.ok(await p.locator('#wordmark').isHidden());
+    await p.waitForFunction(() => document.getElementById('brandLogo').naturalWidth === 1, null, {timeout: 5000});
+    assert.equal(await p.locator('#logoPrev img').count(), 1);
+    assert.equal(await p.locator('#logoErr').textContent(), '');
+
     // Header and footer, as text, on every page.
     await p.locator('#bHead').fill('Acme NOC <b>Tokyo</b>');
     await p.locator('#bFoot').fill('Call the NOC: +81 3 0000 0000');
@@ -172,15 +192,17 @@ test('registration turns the extras on and off', {timeout: 180000}, async () => 
     assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'light');
     assert.equal(await tab.textContent(), 'Buy me a coffee');
     assert.ok(await p.locator('#brandHead').isHidden());
+    assert.ok(await p.locator('#brandLogo').isHidden(), 'the wordmark returns');
+    assert.ok(await p.locator('#wordmark').isVisible());
     await tab.click();
     await p.locator('#brandLocked').waitFor();
     assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isDisabled());
     assert.ok(await p.locator('#bHead').isDisabled());
     assert.equal(await p.locator('#bHead').inputValue(), '');
 
-    // The one 400 is the wrong key sent on purpose above.
+    // The two 400s are the wrong key and the SVG sent on purpose above.
     assert.deepEqual(errors.filter(e => !/status of 400/.test(e)), []);
-    assert.equal(errors.length, 1);
+    assert.equal(errors.length, 2);
   } finally {
     await browser.close();
     process.kill(-child.pid, 'SIGTERM');
