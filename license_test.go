@@ -296,3 +296,29 @@ func TestCheckReportsRegistration(t *testing.T) {
 		t.Fatalf("a build that cannot verify: %+v", c)
 	}
 }
+
+// The public keys fogping ships: well-formed, distinct, and not the test key,
+// so a build never trusts keys anyone can sign with.
+func TestShippedLicenseKeys(t *testing.T) {
+	if len(licenseKeys) < 2 {
+		t.Fatalf("want the signing key and at least one spare, have %d", len(licenseKeys))
+	}
+	seen := map[string]bool{}
+	for _, k := range append([]string{}, testLicenseKeys...) {
+		seen[k] = true
+	}
+	for _, k := range licenseKeys {
+		raw, err := base64.StdEncoding.DecodeString(k)
+		if err != nil || len(raw) != ed25519.PublicKeySize {
+			t.Errorf("%q is not an ed25519 public key: %v", k, err)
+		}
+		if seen[k] {
+			t.Errorf("%q is listed twice, or is the test key", k)
+		}
+		seen[k] = true
+	}
+	// The golden key is signed with the test key: the shipped keys refuse it.
+	if _, err := parseLicense(goldenLicense, licenseKeys); err == nil {
+		t.Fatal("the shipped keys accept a key signed with the test key")
+	}
+}

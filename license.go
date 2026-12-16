@@ -26,9 +26,15 @@ import (
 	"unicode/utf8"
 )
 
-// licenseKeys are the public keys that sign registration keys, base64. More
-// than one during a rotation: a key signed by any of them is accepted.
-var licenseKeys = []string{}
+// licenseKeys are the public keys that sign registration keys, base64. A key
+// signed by any of them is accepted. The first signs now; the others are
+// spares, shipped ahead so a rotation needs no new release (fogping-pro,
+// docs/KEYS.md).
+var licenseKeys = []string{
+	"9xxNFwR1EFRyxKaR8a/orIEUw70Y9uUMpE3VBO56yc0=", // issuing-1
+	"39dZQQtYWWFh4F9gknALwN6ENeOD4bgk1eh/5njM4Qk=", // issuing-2, spare
+	"SpT8H6j6TWTjqBYqMkxqhYzvD2UaYgZF+bVwNWJSreE=", // issuing-3, spare
+}
 
 const (
 	licensePrefix   = "FPK1."
