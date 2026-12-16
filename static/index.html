@@ -80,8 +80,10 @@
   .btn.primary { background:var(--signal); border-color:var(--signal); color:var(--on-signal); }
   .btn.danger { color:var(--crit-text); }
   .btn:disabled { opacity:.5; cursor:default; }
+  .seg button:disabled { opacity:.45; cursor:not-allowed; }
   .field { height:var(--row-height); padding:0 8px; background:var(--surface-1); border:1px solid var(--control-border);
            border-radius:var(--radius-md); font-size:13px; }
+  .field:disabled { background:var(--surface-2); color:var(--ink-muted); cursor:not-allowed; }
   .field:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 1px var(--focus); }
   .seg { display:inline-flex; border:1px solid var(--control-border); border-radius:var(--radius-md); overflow:hidden; }
   .seg button { border:0; background:var(--surface-1); padding:0 10px; height:26px; cursor:pointer;
@@ -211,7 +213,11 @@
   .brand-line { color:var(--ink-muted); font-size:13px; margin-bottom:var(--space-4); overflow-wrap:anywhere; }
   .brand-line.foot { margin:var(--space-6) 0 0; padding-top:var(--space-3); border-top:1px solid var(--line); font-size:12px; }
   #regKey { width:100%; height:auto; padding:6px 8px; resize:vertical; font-size:12px; line-height:18px; }
-  .coffee { color:var(--ink-muted); }
+  .tabs { display:flex; gap:var(--space-4); border-bottom:1px solid var(--line); margin:0 0 var(--space-4); }
+  .tabs a { color:var(--ink-muted); text-decoration:none; font-size:13px; padding:0 0 6px; margin-bottom:-1px; border-bottom:2px solid transparent; }
+  .tabs a:hover { color:var(--ink); }
+  .tabs a[aria-current="page"] { color:var(--ink); border-bottom-color:var(--signal); }
+  .locked { color:var(--ink-muted); font-size:12px; margin:0 0 var(--space-3); }
   .code-out pre { background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
   #codeForm label { font-size:12px; color:var(--ink-muted); }
   .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
@@ -250,7 +256,6 @@
       <span><span data-i18n="footTargets">Targets</span> <b id="fTargets">–</b></span>
       <span><span data-i18n="footRetention">Kept</span> <b id="fRetention">–</b></span>
       <a href="https://github.com/githubflyideas/fogping" target="_blank" rel="noopener">fogping on GitHub</a>
-      <a id="coffee" class="coffee" target="_blank" rel="noopener" hidden data-i18n="coffee">Buy me a coffee</a>
     </div>
   </nav>
 
@@ -356,25 +361,29 @@
     <!-- Settings: this browser's view, and what the server runs with. -->
     <section data-page="settings" hidden>
       <div class="head"><div><h1 data-i18n="navSettings">Settings</h1></div></div>
-      <div class="card">
+      <!-- Tabs. The last one is "Buy me a coffee" until the
+           installation is registered, then "Style and branding". -->
+      <nav class="tabs" id="setTabs" aria-label="Settings">
+        <a href="#/settings/general" data-tab="general" data-i18n="tabGeneral">General</a>
+        <a href="#/settings/cluster" data-tab="cluster" data-i18n="clTitle">Cluster</a>
+        <a href="#/settings/registration" data-tab="registration" data-i18n="regTitle">Registration</a>
+        <a href="#/settings/branding" data-tab="branding" id="tabBranding" data-i18n="tabCoffee">Buy me a coffee</a>
+      </nav>
+      <div class="card" data-tab="general">
         <h2 data-i18n="setView">This browser</h2>
         <div class="set">
-          <span data-i18n="setTheme">Theme</span>
-          <div class="seg" id="themeSeg" role="group" data-i18n-label="setTheme" aria-label="Theme">
-            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button><button type="button" data-theme-v="dusk" data-i18n="themeDusk" hidden>Dusk</button>
-          </div>
           <label for="lang2" data-i18n="language">Language</label>
           <select class="field" id="lang2" style="width:160px">
             <option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option>
           </select>
         </div>
       </div>
-      <div class="card">
+      <div class="card" data-tab="general">
         <h2 data-i18n="setServer">This fogping</h2>
         <dl class="kv" id="srvInfo"></dl>
         <p class="hint" style="margin-top:12px" data-i18n="recordOnly"></p>
       </div>
-      <div class="card" id="regCard">
+      <div class="card" id="regCard" data-tab="registration">
         <h2 data-i18n="regTitle">Registration</h2>
         <dl class="kv" id="regInfo"></dl>
         <p class="hint" id="regHint" style="margin-top:12px"></p>
@@ -389,8 +398,20 @@
           </div>
         </form>
       </div>
-      <div class="card" id="brandCard" hidden>
+      <div class="card" data-tab="branding">
+        <h2 data-i18n="styleTitle">Page style</h2>
+        <p class="locked" id="styleLocked" data-i18n="styleLocked"></p>
+        <div class="set">
+          <span data-i18n="setTheme">Theme</span>
+          <div class="seg" id="themeSeg" role="group" data-i18n-label="setTheme" aria-label="Theme">
+            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button><button type="button" data-theme-v="dusk" data-i18n="themeDusk">Dusk</button>
+          </div>
+        </div>
+        <p class="hint" style="margin-top:12px" data-i18n="styleHint"></p>
+      </div>
+      <div class="card" id="brandCard" data-tab="branding">
         <h2 data-i18n="brandTitle">Header and footer</h2>
+        <p class="locked" id="brandLocked" data-i18n="brandLocked"></p>
         <p class="hint" data-i18n="brandHint"></p>
         <form class="set" id="brandForm" autocomplete="off" style="margin-top:12px">
           <label for="bHead" data-i18n="brandHead">Header</label>
@@ -401,7 +422,7 @@
           <div class="row"><button class="btn primary" type="submit" data-i18n="save">Save</button><span class="err" id="brandErr" role="alert"></span><span class="ok-msg" id="brandOk" role="status"></span></div>
         </form>
       </div>
-      <div class="card" id="clusterCard">
+      <div class="card" id="clusterCard" data-tab="cluster">
         <h2 data-i18n="clTitle">Cluster</h2>
         <dl class="kv" id="clInfo"></dl>
         <p class="hint" id="clHint" style="margin-top:12px"></p>
@@ -484,10 +505,12 @@ const DICT = {
     waiting: '等待首次同步', justNow: '刚刚',
     codeTTL: '有效期', codeUses: '可加入次数', codeMake: '生成加入码',
     codeOnce: '加入码只显示这一次，{0} 前有效，可加入 {1} 次。在要加入的机器上运行：',
-    themeDusk: '暮色', coffee: '请我喝杯咖啡',
+    themeDusk: '暮色', tabGeneral: '常规', tabCoffee: 'Buy me a coffee', tabStyle: '样式与品牌',
+    styleTitle: '界面样式', styleHint: '主题只保存在本浏览器里。', styleLocked: '「暮色」主题需在注册后使用。',
+    brandLocked: '自定义页眉和页脚需在注册后保存。fogping 的 Logo 固定不变。',
     regTitle: '注册', regStatus: '状态', regNone: '未注册', regActive: '已注册', regExpiredS: '已过期', regTo: '注册给',
     regNodes: '集群节点上限', regId: '注册号', regExpires: '有效期至', regNever: '长期有效', regProblem: '问题',
-    regHint: '注册后：集群可超过 3 个节点、多一个「暮色」主题、可自定义页眉和页脚，并且不再显示「请我喝杯咖啡」。单机使用不需要注册。',
+    regHint: '注册后：集群可超过 3 个节点、多一个「暮色」主题、可自定义页眉和页脚，「Buy me a coffee」标签页变成「样式与品牌」。单机使用不需要注册。',
     regUnavailable: '这个版本的 fogping 不带验证注册号的公钥，暂时无法注册。',
     regKeyLabel: '注册号', regKeyPh: '把注册号粘贴在这里（FPK1. 开头的一行）', regInstall: '注册', regRemove: '移除注册号',
     regConfirmRemove: '移除注册号？\n已在集群里的节点照常运行；新的节点按未注册的上限（3 个）计算，「暮色」主题和页眉页脚会隐藏。',
@@ -542,10 +565,12 @@ const DICT = {
     waiting: '初回の同期待ち', justNow: 'たった今',
     codeTTL: '有効期間', codeUses: '参加回数', codeMake: '参加コードを作る',
     codeOnce: '参加コードは今回だけ表示されます。{0} まで有効、{1} 回参加できます。参加するマシンで実行してください：',
-    themeDusk: '夕暮れ', coffee: 'コーヒーをおごる',
+    themeDusk: '夕暮れ', tabGeneral: '一般', tabCoffee: 'Buy me a coffee', tabStyle: 'スタイルとブランド',
+    styleTitle: '画面スタイル', styleHint: 'テーマはこのブラウザにだけ保存されます。', styleLocked: '「夕暮れ」テーマは登録後に使えます。',
+    brandLocked: 'ヘッダーとフッターのカスタマイズは登録後に保存できます。fogping のロゴは変更できません。',
     regTitle: '登録', regStatus: '状態', regNone: '未登録', regActive: '登録済み', regExpiredS: '期限切れ', regTo: '登録先',
     regNodes: 'クラスターのノード上限', regId: '登録番号', regExpires: '有効期限', regNever: '無期限', regProblem: '問題',
-    regHint: '登録すると、クラスターで 4 ノード以上を使え、「夕暮れ」テーマとヘッダー・フッターのカスタマイズが加わり、「コーヒーをおごる」リンクが消えます。単独での利用に登録は要りません。',
+    regHint: '登録すると、クラスターで 4 ノード以上を使え、「夕暮れ」テーマとヘッダー・フッターのカスタマイズが加わり、「Buy me a coffee」タブが「スタイルとブランド」になります。単独での利用に登録は要りません。',
     regUnavailable: 'この fogping には登録キーを検証する公開鍵が入っていないため、今は登録できません。',
     regKeyLabel: '登録キー', regKeyPh: '登録キーを貼り付けてください（FPK1. で始まる 1 行）', regInstall: '登録', regRemove: '登録キーを削除',
     regConfirmRemove: '登録キーを削除しますか？\n参加済みのノードはそのまま動きます。新しいノードは未登録の上限（3 ノード）で数えられ、「夕暮れ」テーマとヘッダー・フッターは非表示になります。',
@@ -600,10 +625,12 @@ const DICT = {
     waiting: 'waiting for its first sync', justNow: 'just now',
     codeTTL: 'Valid for', codeUses: 'Joins', codeMake: 'Make a join code',
     codeOnce: 'The join code is shown this once. Valid until {0}, for {1} join(s). On the host that joins, run:',
-    themeDusk: 'Dusk', coffee: 'Buy me a coffee',
+    themeDusk: 'Dusk', tabGeneral: 'General', tabCoffee: 'Buy me a coffee', tabStyle: 'Style and branding',
+    styleTitle: 'Page style', styleHint: 'The theme is kept in this browser only.', styleLocked: 'The Dusk theme comes with registration.',
+    brandLocked: 'A custom header and footer are saved only after registration. The fogping logo stays as it is.',
     regTitle: 'Registration', regStatus: 'Status', regNone: 'not registered', regActive: 'registered', regExpiredS: 'expired', regTo: 'Registered to',
     regNodes: 'Cluster node limit', regId: 'Key id', regExpires: 'Valid until', regNever: 'no expiry', regProblem: 'Problem',
-    regHint: 'Registration lifts the 3-node cluster limit, adds the Dusk theme and a custom header and footer, and removes the Buy me a coffee link. A single host needs no registration.',
+    regHint: 'Registration lifts the 3-node cluster limit, adds the Dusk theme and a custom header and footer, and the Buy me a coffee tab becomes Style and branding. A single host needs no registration.',
     regUnavailable: 'This build of fogping carries no public key to verify registration keys, so it cannot be registered yet.',
     regKeyLabel: 'Registration key', regKeyPh: 'Paste the registration key here (one line starting FPK1.)', regInstall: 'Register', regRemove: 'Remove the key',
     regConfirmRemove: 'Remove the registration key?\nNodes already in the cluster keep running; new ones count against the unregistered limit (3 nodes), and the Dusk theme and the header and footer are hidden.',
@@ -684,9 +711,6 @@ let info = {};            // GET /api/version
 let cluster = { role: 'standalone' }; // GET /api/cluster
 let reg = {};             // GET /api/registration
 let branding = {};        // GET /api/branding
-// The Buy me a coffee page. Shown only in cluster mode and while not
-// registered; empty hides it.
-const COFFEE_URL = '';
 let probeTypes = [];
 const series = new Map(); // `${name}|${range}` -> { at, model } or { at, error }
 const detail = new Map(); // name -> { at, p50recent, base95, avail }
@@ -1325,23 +1349,22 @@ function renderRegistration() {
   const closed = !!reg.licensee && !regReplacing;
   $('regKey').hidden = closed; $('regInstall').hidden = closed; $('regReplace').hidden = !closed;
   $('regRemove').hidden = !reg.licensee;
-  $('brandCard').hidden = !reg.registered;
-  if (!$('brandCard').hidden && document.activeElement !== $('bHead') && document.activeElement !== $('bFoot')) {
+  if (reg.registered && document.activeElement !== $('bHead') && document.activeElement !== $('bFoot')) {
     $('bHead').value = branding.header || ''; $('bFoot').value = branding.footer || '';
   }
-  $('brandForm').querySelectorAll('input,button').forEach(e => { e.disabled = !info.editable; });
+  $('brandForm').querySelectorAll('input,button').forEach(e => { e.disabled = !info.editable || !reg.registered; });
+  if (!reg.registered) { $('bHead').value = ''; $('bFoot').value = ''; }
+  $('brandLocked').hidden = !!reg.registered; $('styleLocked').hidden = !!reg.registered;
 }
 // What registration changes on every page: the Dusk theme, the header and
-// footer lines, and the coffee link (cluster mode, unregistered only).
+// footer lines, and the name of the last settings tab.
 function applyRegistration() {
   const on = !!reg.registered;
-  document.querySelector('#themeSeg [data-theme-v="dusk"]').hidden = !on;
+  document.querySelector('#themeSeg [data-theme-v="dusk"]').disabled = !on;
+  const tab = $('tabBranding'); tab.dataset.i18n = on ? 'tabStyle' : 'tabCoffee'; tab.textContent = T(tab.dataset.i18n);
   if (!on && document.documentElement.dataset.theme === 'dusk') document.documentElement.dataset.theme = 'light';
   const line = (id, text) => { $(id).hidden = !(on && text); $(id).textContent = on ? (text || '') : ''; };
   line('brandHead', branding.header); line('brandFoot', branding.footer);
-  const coffee = $('coffee');
-  coffee.hidden = on || !COFFEE_URL || (cluster.role || 'standalone') === 'standalone';
-  if (!coffee.hidden) coffee.href = COFFEE_URL;
 }
 async function loadRegistration() {
   try { reg = await getJSON('/api/registration'); } catch (e) { /* keep the last known */ }
@@ -1448,10 +1471,17 @@ $('lang2').addEventListener('change', () => setLang($('lang2').value));
 
 // ---- routing, search, refresh -------------------------------------------------------
 const ROUTES = { '': 'dash', 'targets': 'targets', 'anomalies': 'anom', 'settings': 'settings' };
-let route = 'dash';
+const SET_TABS = ['general', 'cluster', 'registration', 'branding'];
+let route = 'dash', setTab = 'general';
 function applyRoute() {
-  route = ROUTES[location.hash.replace(/^#\/?/, '').split('?')[0]] || 'dash';
+  const [page, sub] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
+  route = ROUTES[page] || 'dash';
+  setTab = SET_TABS.includes(sub) ? sub : 'general';
   document.querySelectorAll('[data-page]').forEach(s => { s.hidden = s.dataset.page !== route; });
+  document.querySelectorAll('[data-page="settings"] [data-tab]').forEach(e => {
+    if (e.tagName === 'A') { if (e.dataset.tab === setTab) e.setAttribute('aria-current', 'page'); else e.removeAttribute('aria-current'); }
+    else e.hidden = e.dataset.tab !== setTab;
+  });
   document.querySelectorAll('a.nav').forEach(a => { if (a.dataset.route === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (openP) closePop(openP);
   renderAll();

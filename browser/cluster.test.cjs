@@ -71,13 +71,13 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     await f.locator('#stopRows tr', {hasText: 'edge-paris'}).getByRole('button', {name: 'Resume'}).click();
     await f.locator('#stopRows tr', {hasText: 'edge-paris'}).waitFor({state: 'detached'});
 
-    await f.goto(follower + '/#/settings');
+    await f.goto(follower + '/#/settings/cluster');
     await f.locator('#clInfo dd', {hasText: 'follower'}).waitFor();
     assert.match(await f.locator('#clInfo').textContent(), new RegExp(leader.replace(/[.:/]/g, '\\$&')));
     assert.ok(!(await f.locator('#codeForm').isVisible()), 'no join codes on a follower');
 
     // Leader: nodes, a join code shown once, revoke.
-    const l = await openPage(browser, leader + '/#/settings', errors);
+    const l = await openPage(browser, leader + '/#/settings/cluster', errors);
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).waitFor();
     assert.match(await l.locator('#clInfo').textContent(), /2 \/ 3/);
     assert.match(await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).textContent(), /waiting for its first sync/);
@@ -107,12 +107,22 @@ test('registration turns the extras on and off', {timeout: 180000}, async () => 
   const browser = await chromium.launch();
   const errors = [];
   try {
-    const p = await openPage(browser, leader + '/#/settings', errors);
+    // Unregistered, the last tab is Buy me a coffee: Dusk and the header and
+    // footer are there to see, locked.
+    const p = await openPage(browser, leader + '/#/settings/branding', errors);
+    const tab = p.locator('#tabBranding');
+    await p.locator('#brandLocked').waitFor();
+    assert.equal(await tab.textContent(), 'Buy me a coffee');
+    assert.equal(await tab.getAttribute('aria-current'), 'page');
+    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isDisabled(), 'Dusk locked unregistered');
+    assert.ok(await p.locator('#bHead').isDisabled(), 'header locked unregistered');
+    assert.ok(await p.locator('#regCard').isHidden(), 'one tab at a time');
+
+    await p.getByRole('link', {name: 'Registration'}).click();
     const info = p.locator('#regInfo');
     await info.locator('dd', {hasText: 'not registered'}).waitFor();
-    assert.match(await info.textContent(), /Cluster node limit3/);
-    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isHidden(), 'no Dusk theme unregistered');
     assert.ok(await p.locator('#brandCard').isHidden());
+    assert.match(await info.textContent(), /Cluster node limit3/);
 
     // A wrong key says why and changes nothing.
     await p.locator('#regKey').fill('FPK1.nonsense');
@@ -125,16 +135,24 @@ test('registration turns the extras on and off', {timeout: 180000}, async () => 
     assert.match(await info.textContent(), /Cluster node limit10/);
     assert.equal(await p.locator('#regKey').inputValue(), '', 'the key is cleared from the form');
     assert.match(await p.locator('#regHint').textContent(), /Registered to Example Networks/);
-    assert.match(await p.locator('#clInfo').textContent(), /2 \/ 10/, 'the cluster card follows at once');
+    assert.equal(await tab.textContent(), 'Style and branding');
     assert.ok(await p.locator('#regKey').isHidden(), 'the key box closes once registered');
     await p.getByRole('button', {name: 'Replace the key…'}).click();
     assert.ok(await p.locator('#regKey').isVisible());
 
+    await p.getByRole('link', {name: 'Cluster'}).click();
+    await p.locator('#clInfo').waitFor();
+    assert.match(await p.locator('#clInfo').textContent(), /2 \/ 10/, 'the cluster card follows at once');
+
     // Dusk theme, kept across a reload.
+    await tab.click();
+    await p.locator('#themeSeg').waitFor();
+    assert.ok(await p.locator('#brandLocked').isHidden());
+    assert.ok(await p.locator('#styleLocked').isHidden());
     await p.locator('#themeSeg [data-theme-v="dusk"]').click();
     assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dusk');
     await p.reload();
-    await info.locator('dd', {hasText: 'Example Networks'}).waitFor();
+    await tab.locator('text=Style and branding').waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dusk');
 
     // Header and footer, as text, on every page.
@@ -148,13 +166,17 @@ test('registration turns the extras on and off', {timeout: 180000}, async () => 
     assert.ok(await p.locator('#brandFoot').isVisible());
 
     // Removing the key takes the extras away; the theme falls back.
-    await p.goto(leader + '/#/settings');
+    await p.goto(leader + '/#/settings/registration');
     await p.getByRole('button', {name: 'Remove the key'}).click();
     await info.locator('dd', {hasText: 'not registered'}).waitFor();
     assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'light');
-    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isHidden());
+    assert.equal(await tab.textContent(), 'Buy me a coffee');
     assert.ok(await p.locator('#brandHead').isHidden());
-    assert.ok(await p.locator('#brandCard').isHidden());
+    await tab.click();
+    await p.locator('#brandLocked').waitFor();
+    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isDisabled());
+    assert.ok(await p.locator('#bHead').isDisabled());
+    assert.equal(await p.locator('#bHead').inputValue(), '');
 
     // The one 400 is the wrong key sent on purpose above.
     assert.deepEqual(errors.filter(e => !/status of 400/.test(e)), []);

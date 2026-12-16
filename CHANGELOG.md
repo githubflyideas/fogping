@@ -50,11 +50,16 @@ file was added are described on the GitHub Releases page.
 - Registration (docs/REGISTRATION.md). A registration key, verified offline
   with the public key fogping carries, raises the cluster node limit to what it
   states and turns on the Dusk theme and a custom header and footer line.
+  The fogping logo is fixed, registered or not.
   Install it in Settings, Registration, or as `fogping.license` in the data
   directory. When a key expires or is removed, nodes already in a cluster keep
   running; only new joins count against the free limit again. New routes:
   `GET/PUT/DELETE /api/registration`, `GET/PUT /api/branding`. `--check`
   reports the key.
+- Settings is split into tabs: General, Cluster, Registration and Buy me a
+  coffee. The last holds the theme and the header and footer, shown locked
+  until registration; once registered, it is named Style and branding.
+  `#/settings/<tab>` opens a tab directly.
 - Database schema 6: schema 5 added the cluster tables and revision
   triggers, schema 6 the settings table (header and footer). Upgrading is
   automatic and backs the database up first (`fogping.db.bak-vN`, named after

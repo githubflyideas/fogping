@@ -9,15 +9,19 @@ A registration key gives:
 - **the Dusk theme**, next to Light and Dark;
 - **a custom header and footer**: one line of plain text each, at the top and
   bottom of every page;
-- **no Buy me a coffee link** (it shows only in cluster mode, unregistered).
 
-The logo can be customised without registering.
+Settings has four tabs: General, Cluster, Registration and **Buy me a
+coffee**. The last one holds the page style and the header and footer; before
+registering, Dusk and the header and footer are shown there locked. Once
+registered, the tab is named **Style and branding** and they unlock.
+
+The fogping logo is fixed: it cannot be replaced, registered or not.
 
 ## Installing a key
 
 A key is one line of text starting `FPK1.`. Either:
 
-- in the web interface (with `--edit`): **Settings → Registration**, paste the
+- in the web interface (with `--edit`): **Settings → Registration** tab, paste the
   key, **Register**; or
 - put it in `fogping.license` in the data directory and restart.
 
@@ -36,8 +40,9 @@ is registered to.
 
 - Nodes already in a cluster **never stop** probing. Only new joins are
   counted against the free limit of 3 again.
-- The Dusk theme and the header and footer are hidden. What was typed for the
-  header and footer is kept, and shows again with a new key.
+- The Dusk theme and the header and footer lock again, and the header and
+  footer leave the pages. What was typed for them is kept, and shows again with
+  a new key. The Style and branding tab is named Buy me a coffee again.
 - A key that has expired is refused when installed.
 
 ## API

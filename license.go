@@ -2,7 +2,8 @@ package main
 
 // Registration (docs/REGISTRATION.md). A registration key raises the cluster
 // node limit and turns on the registered extras: one more theme, a custom
-// header and footer, and no Buy me a coffee link. Keys are made by the
+// header and footer (the Buy me a coffee settings tab becomes Style and
+// branding). The fogping logo is fixed either way. Keys are made by the
 // fogping-keys tool, which holds the private key; fogping verifies them
 // offline with the public keys below.
 //
