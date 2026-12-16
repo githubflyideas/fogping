@@ -7,7 +7,8 @@ file was added are described on the GitHub Releases page.
 
 - New web interface, after the FOGPING design system: one column of fog
   charts (p10–p90 and p25–p75 bands, the median line, a loss strip under each
-  chart, no-reply stretches hatched), anomalous targets first. Details open on
+  chart, no-reply stretches hatched), anomalous targets first. Each panel shows
+  only the target's name, centred, above its chart. Details open on
   hover in a card that floats over the page: recent p50, p95, jitter, loss,
   30-day availability, the anomalies in the window and the probe settings.
   Pages for anomalies, targets (the editor and import/export, with `--edit`)

@@ -126,14 +126,10 @@
   .fp { position:relative; z-index:1; background:var(--surface-1); border:1px solid var(--line); border-radius:var(--radius-md);
         padding:12px 16px 8px; display:flex; flex-direction:column; gap:8px; }
   .fp-wrap.open .fp { border-color:transparent; }
-  .fp-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:12px; }
+  /* The panel shows only the target's name, centred, and the chart: status,
+     address and numbers live in the hover card. */
+  .fp-head { text-align:center; }
   .fp-head h2 { font-size:17px; line-height:24px; font-weight:600; }
-  .fp-meta { font-family:var(--font-mono); font-size:12px; color:var(--ink-muted); }
-  .fp-nums { margin-left:auto; display:flex; gap:16px; font-family:var(--font-mono); font-size:13px; }
-  .fp-nums .k { color:var(--ink-muted); }
-  .fp-nums .v { color:var(--ink); font-weight:600; }
-  .fp-nums .v.warn { color:var(--warn-text); }
-  .fp-nums .v.crit { color:var(--crit-text); }
   .fp svg { display:block; width:100%; height:212px; }
   .fp .note { height:212px; display:flex; align-items:center; justify-content:center; color:var(--ink-muted); font-size:12px; }
   /* Hover card: sits behind the chart (z-index 0 under the panel's 1) and
@@ -201,7 +197,6 @@
     .side { display:none; }
     .search { width:40vw; margin-left:0; }
     main { padding:var(--space-3); }
-    .fp-nums { margin-left:0; }
   }
 </style>
 </head>
@@ -725,13 +720,13 @@ function makePanel(item) {
   const wrap = el('div', 'fp-wrap');
   const fp = el('section', 'fp'); fp.tabIndex = 0;
   const head = el('div', 'fp-head');
-  const h = el('h2'), badge = el('span'), meta = el('span', 'fp-meta'), nums = el('div', 'fp-nums');
-  head.append(h, badge, meta, nums);
+  const h = el('h2'), hName = el('span'), hState = el('span', 'sr-only');
+  h.append(hName, hState); head.append(h);
   const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('role', 'img');
   const note = el('div', 'note', T('loading'));
   fp.append(head, svg, note);
   wrap.append(fp);
-  const p = { wrap, fp, h, badge, meta, nums, svg, note, item };
+  const p = { wrap, fp, hName, hState, svg, note, item };
   panels.set(item.id, p);
   // Details only on hover (or keyboard focus): a card floats around the chart,
   // over its neighbours, without pushing the layout.
@@ -745,17 +740,10 @@ function makePanel(item) {
   return p;
 }
 function fillHead(p) {
-  const it = p.item, c = cfgOf(it.name);
-  p.h.textContent = it.name;
-  const nb = statusBadge(it.status, it); p.badge.replaceWith(nb); p.badge = nb;
-  p.meta.textContent = [it.addr, typeInfo(it.type).label, it.group || (c && c.group)].filter(Boolean).join(' · ');
-  const st = p.model && p.model.stats;
-  const p50 = st ? st.p50 : it.p50, p95 = st ? st.p95 : it.p95, loss = st ? st.loss : it.loss_pct;
-  p.nums.replaceChildren();
-  const num = (k, v, cls) => { const w = el('span'); w.append(el('span', 'k', k + ' '), el('span', 'v' + (cls ? ' ' + cls : ''), v)); p.nums.append(w); };
-  num('p50', fmtMs(p50));
-  num('p95', fmtMs(p95), it.status === 'jitter' ? 'warn' : '');
-  num(T('lgLoss'), fmtPct(loss), (it.status === 'loss' || it.status === 'down' || (loss || 0) >= 1) ? 'crit' : '');
+  const it = p.item;
+  p.hName.textContent = it.name;
+  // No badge on the panel; screen readers still hear the status with the name.
+  p.hState.textContent = ', ' + T('st_' + (it.status || 'nodata'));
   p.svg.setAttribute('aria-label', T('chartLabel', it.name, range));
 }
 function showNote(p, text) { p.svg.style.display = 'none'; p.note.hidden = false; p.note.textContent = text; }
