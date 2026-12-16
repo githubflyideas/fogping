@@ -27,10 +27,15 @@ needed to make join codes and to revoke nodes, as it is to change targets.
 
 ### Making a join code
 
+In the web UI: **Settings → Cluster → Make a join code**. The page shows the
+code once, with the command to run on the host that joins.
+
 A follower joins with a join code. Codes live only in the leader's memory: they
 are shown once, never stored or logged, and a restart of the leader forgets the
 ones not yet used. A code is valid for 15 minutes and one join by default; up
 to 24 hours and 100 joins can be asked for.
+
+The same with the API:
 
 ```sh
 # sign in, then ask for a code good for 3 joins within an hour
@@ -104,7 +109,12 @@ Renaming either side ends the conflict at the next synchronisation.
 
 A synced target cannot be edited or deleted on a follower: the leader owns it.
 To probe it differently from here, add a local target with the settings wanted
-(under another name) and stop the synced one.
+(under another name) and stop the synced one. On the Targets page, **Save as
+local** fills the editor with a synced target's settings for that.
+
+On a follower the Targets page shows each target's source (leader or this
+host), the targets paused here, and the leader's targets not applied here with
+the reason.
 
 ## Stopping a synced target
 
@@ -122,8 +132,9 @@ while it is stopped here loses its stopped mark with the rest of its row.
 
 ## Nodes and limits
 
-`GET /api/cluster` on the leader lists the nodes: when each joined and was last
-seen, the revision it has applied, its version and address.
+`GET /api/cluster` on the leader, and Settings → Cluster in the web UI, list
+the nodes: when each joined and was last seen, the revision it has applied, its
+version and address.
 `DELETE /api/cluster/nodes/{id}` revokes one. A revoked node's token stops
 working at once; the node keeps probing its last configuration, and reports
 that the leader no longer accepts it.

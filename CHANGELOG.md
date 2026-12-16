@@ -40,6 +40,13 @@ file was added are described on the GitHub Releases page.
   `GET /api/cluster`, `POST /api/cluster/join-codes`,
   `DELETE /api/cluster/nodes/{id}`, `POST /api/cluster/join`,
   `GET /api/cluster/config`. Targets carry an `origin` (`local` or `synced`).
+- Cluster pages in the web interface. On a follower the Targets page shows each
+  target's source, pauses and resumes synced targets, copies one into a local
+  target ("Save as local"), and lists the targets paused here and the leader's
+  targets not applied here, with the reason. Settings shows the cluster: on a
+  leader its nodes (last seen, configuration up to date or behind, revoke) and
+  join codes, shown once with the command to run; on a follower its leader and
+  last sync.
 - Database schema 5 (cluster tables and revision triggers). Upgrading is
   automatic and backs the database up first (`fogping.db.bak-v3` or
   `fogping.db.bak-v4`); fogping 1.6 cannot open a database once upgraded.

@@ -151,7 +151,7 @@ On a follower:
 ```json
 {"role": "follower", "leader": "https://leader.example.com", "node_name": "sh-01", "node_id": 1,
  "status": {"applied_revision": 42, "last_sync": 1700000600, "last_attempt": 1700000600,
-            "conflicts": [{"uid": "…", "name": "dns", "reason": "a local target here has this name"}],
+            "conflicts": [{"uid": "…", "name": "dns", "kind": "local", "reason": "a local target here has this name"}],
             "skipped": []},
  "stopped": [{"id": 7, "uid": "…", "name": "cdn-tokyo"}]}
 ```

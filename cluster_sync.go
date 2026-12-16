@@ -135,22 +135,37 @@ func (a *syncApplier) apply(t TargetCfg) error {
 	return nil
 }
 
+// Kinds of name conflict, for clients that word them in their own language.
+const (
+	clashLocal   = "local"   // a local target has the name
+	clashSynced  = "synced"  // another synced target has it
+	clashStopped = "stopped" // a target stopped here has it
+	clashDeleted = "deleted" // a deleted row has it, and this target has its own row
+)
+
+var clashReasons = map[string]string{
+	clashLocal:   "a local target here has this name",
+	clashSynced:  "another synced target here has this name",
+	clashStopped: "the name belongs to a target stopped here",
+	clashDeleted: "the name belongs to a deleted target here",
+}
+
 // nameHolder says what already holds a name the leader wants here.
 func nameHolder(o *targetRow, wanted bool) string {
 	switch {
 	case o.stopped:
-		return "the name belongs to a target stopped here"
+		return clashStopped
 	case !o.active && !wanted:
-		return "the name belongs to a deleted target here"
+		return clashDeleted
 	case o.origin == originSynced || wanted:
-		return "another synced target here has this name"
+		return clashSynced
 	}
-	return "a local target here has this name"
+	return clashLocal
 }
 
 // conflict reports t and stops probing its own row, if it has one.
-func (a *syncApplier) conflict(t TargetCfg, r *targetRow, why string) error {
-	a.res.Conflicts = append(a.res.Conflicts, syncConflict{UID: t.UID, Name: t.Name, Reason: why})
+func (a *syncApplier) conflict(t TargetCfg, r *targetRow, kind string) error {
+	a.res.Conflicts = append(a.res.Conflicts, syncConflict{UID: t.UID, Name: t.Name, Kind: kind, Reason: clashReasons[kind]})
 	if r == nil || !r.active {
 		return nil
 	}

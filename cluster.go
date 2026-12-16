@@ -72,6 +72,7 @@ type followerStatus struct {
 type syncConflict struct {
 	UID    string `json:"uid"`
 	Name   string `json:"name"`
+	Kind   string `json:"kind"` // local, synced, stopped or deleted (cluster_sync.go)
 	Reason string `json:"reason"`
 }
 

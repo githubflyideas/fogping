@@ -191,6 +191,11 @@
   .ie-prev tr.add td.st { color:var(--signal-text); }
   .ie-prev tr.skip td.st { color:var(--ink-muted); }
   .ie-prev tr.invalid td { color:var(--crit-text); }
+  .tag { display:inline-block; font-size:11px; line-height:16px; padding:0 6px; border-radius:var(--radius-sm); border:1px solid var(--line); color:var(--ink-muted); white-space:nowrap; }
+  .tag.synced { color:var(--signal-text); border-color:currentColor; }
+  .code-out { margin-top:var(--space-3); }
+  .code-out pre { background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
+  #codeForm label { font-size:12px; color:var(--ink-muted); }
   .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
 
   @media (max-width: 860px) {
@@ -277,7 +282,7 @@
       </div>
       <div class="card" id="tgtCard">
         <table class="t">
-          <thead><tr><th data-i18n="colName">Name</th><th data-i18n="colStatus">Status</th><th data-i18n="colType">Protocol</th><th data-i18n="colAddr">Address</th><th data-i18n="colGroup">Group</th><th data-i18n="colInterval">Interval</th><th></th></tr></thead>
+          <thead><tr><th data-i18n="colName">Name</th><th data-i18n="colStatus">Status</th><th data-i18n="colType">Protocol</th><th data-i18n="colAddr">Address</th><th data-i18n="colGroup">Group</th><th data-i18n="colInterval">Interval</th><th id="thOrigin" hidden data-i18n="colOrigin">Source</th><th></th></tr></thead>
           <tbody id="tgtRows"></tbody>
         </table>
         <p class="hint" id="roHint" hidden data-i18n="readOnly"></p>
@@ -314,6 +319,17 @@
           </div>
         </div>
       </div>
+      <!-- On a follower: synced targets stopped here, and the leader's targets not applied here. -->
+      <div class="card" id="stopCard" hidden>
+        <h2 data-i18n="stoppedTitle">Stopped on this host</h2>
+        <p class="hint" data-i18n="stoppedHint"></p>
+        <table class="t"><tbody id="stopRows"></tbody></table>
+      </div>
+      <div class="card" id="clashCard" hidden>
+        <h2 data-i18n="clashTitle">Not synced here</h2>
+        <p class="hint" data-i18n="clashHint"></p>
+        <table class="t"><tbody id="clashRows"></tbody></table>
+      </div>
     </section>
 
     <!-- Settings: this browser's view, and what the server runs with. -->
@@ -336,6 +352,29 @@
         <h2 data-i18n="setServer">This fogping</h2>
         <dl class="kv" id="srvInfo"></dl>
         <p class="hint" style="margin-top:12px" data-i18n="recordOnly"></p>
+      </div>
+      <div class="card" id="clusterCard">
+        <h2 data-i18n="clTitle">Cluster</h2>
+        <dl class="kv" id="clInfo"></dl>
+        <p class="hint" id="clHint" style="margin-top:12px"></p>
+        <div id="clNodes" hidden style="margin-top:12px">
+          <table class="t">
+            <thead><tr><th data-i18n="colNode">Node</th><th data-i18n="colAddr">Address</th><th data-i18n="colVersion">Version</th><th data-i18n="colSeen">Last seen</th><th data-i18n="colConfig">Configuration</th><th></th></tr></thead>
+            <tbody id="clNodeRows"></tbody>
+          </table>
+        </div>
+        <form class="edit" id="codeForm" autocomplete="off" hidden>
+          <label for="cTTL" data-i18n="codeTTL">Valid for</label>
+          <select class="field" id="cTTL"><option value="15">15 min</option><option value="60">1 h</option><option value="1440">24 h</option></select>
+          <label for="cUses" data-i18n="codeUses">Joins</label>
+          <input class="field mono" id="cUses" type="number" min="1" max="100" value="1" style="width:72px">
+          <button class="btn primary" type="submit" data-i18n="codeMake">Make a join code</button>
+          <span class="err" id="codeErr" role="alert"></span>
+        </form>
+        <div class="code-out" id="codeOut" hidden>
+          <p class="hint" id="codeOnce"></p>
+          <pre class="mono" id="codeCmd"></pre>
+        </div>
       </div>
     </section>
   </main>
@@ -379,6 +418,23 @@ const DICT = {
     ieConfirm: '导入 {0} 个目标', ieNothing: '没有可导入的', ieTooBig: '文件超过 1 MB。', ieFailed: '导入失败：', ieDone: '已导入 {0} 个目标。',
     setView: '本浏览器', setTheme: '主题', themeLight: '浅色', themeDark: '深色', setServer: '这台 fogping',
     sVersion: '版本', sRetention: '数据保留', sRaw: '原始样本保留', sEditable: '可编辑目标', yes: '是', no: '否（只读）',
+    colOrigin: '来源', oSynced: '主节点', oLocal: '本机', pause: '暂停探测', saveLocal: '另存为本机', resume: '恢复',
+    confirmStop: '只在这台机器上暂停探测「{0}」？\n主节点和其他节点照常探测；恢复后按主节点当前的设置继续。',
+    saveLocalHint: '已填入「{0}」的设置。改个名字添加为本机目标，再暂停主节点同步来的那一个。',
+    stoppedTitle: '本机暂停的目标', stoppedHint: '这些目标来自主节点，只在本机暂停。主节点对它们的修改，恢复后才生效。',
+    clashTitle: '未在本机生效的目标', clashHint: '主节点的这些目标没有在本机探测。同名时以本机目标为准；改掉任一边的名字，下次同步即生效。',
+    clTitle: '集群', clRole: '角色', rStandalone: '单机', rLeader: '主节点', rFollower: '从节点',
+    clRevision: '配置版本', clNodes: '节点', clNodesOf: '{0} / {1}（含主节点）', clLeader: '主节点', clName: '节点名',
+    clApplied: '已应用版本', clSync: '最近同步', clError: '同步错误', never: '从未', ago: '{0} 前',
+    clHintStandalone: '单机运行。以 --leader 启动即成为集群主节点，其他 fogping 用 --join 加入，详见 docs/CLUSTER.md。',
+    clHintLeader: '未注册时集群最多 {0} 个节点（含主节点）：第 {1} 个加入会被拒绝，已在集群里的节点不受影响。',
+    clHintFollower: '同步来的目标只能在本机暂停，不能修改。离开集群：fogping --leave=keep（转为本机目标）或 --leave=stop（停止探测）。',
+    colNode: '节点', colVersion: '版本', colSeen: '最近联系', colConfig: '配置', upToDate: '最新', behind: '落后 · 版本 {0}',
+    revoked: '已吊销', revoke: '吊销', confirmRevoke: '吊销节点「{0}」？\n它的令牌立即失效，它会继续探测最后拿到的配置。',
+    clash_local: '本机已有同名目标', clash_synced: '另一个同步来的目标用了这个名字', clash_stopped: '这个名字属于本机暂停的目标', clash_deleted: '这个名字属于本机已删除的目标',
+    waiting: '等待首次同步', justNow: '刚刚',
+    codeTTL: '有效期', codeUses: '可加入次数', codeMake: '生成加入码',
+    codeOnce: '加入码只显示这一次，{0} 前有效，可加入 {1} 次。在要加入的机器上运行：',
     recordOnly: 'FOGPING 只在界面和日志里记录异常，不发通知。需要报警时由 Zabbix 拉取数据去做。',
   },
   ja: {
@@ -410,6 +466,23 @@ const DICT = {
     ieConfirm: '{0} ターゲットをインポート', ieNothing: 'インポートするものはありません', ieTooBig: 'ファイルが 1 MB を超えています。', ieFailed: 'インポートに失敗しました：', ieDone: '{0} ターゲットをインポートしました。',
     setView: 'このブラウザ', setTheme: 'テーマ', themeLight: 'ライト', themeDark: 'ダーク', setServer: 'この fogping',
     sVersion: 'バージョン', sRetention: 'データ保存期間', sRaw: '生サンプル保存期間', sEditable: 'ターゲット編集', yes: '可', no: '不可（読み取り専用）',
+    colOrigin: '取得元', oSynced: 'リーダー', oLocal: 'このホスト', pause: '計測を止める', saveLocal: 'このホストに複製', resume: '再開',
+    confirmStop: '「{0}」の計測をこのホストだけで止めますか？\nリーダーと他のノードは計測を続けます。再開するとリーダーの現在の設定で続きます。',
+    saveLocalHint: '「{0}」の設定を入れました。名前を変えてこのホストのターゲットとして追加し、リーダーから来たほうを止めてください。',
+    stoppedTitle: 'このホストで止めたターゲット', stoppedHint: 'リーダーから来たターゲットを、このホストだけで止めています。リーダーでの変更は再開したときに反映されます。',
+    clashTitle: 'このホストで反映されていないターゲット', clashHint: 'リーダーのこれらのターゲットはこのホストでは計測していません。名前が重なるとこのホストのターゲットが優先されます。どちらかの名前を変えると次の同期で反映されます。',
+    clTitle: 'クラスター', clRole: '役割', rStandalone: '単独', rLeader: 'リーダー', rFollower: 'フォロワー',
+    clRevision: '設定リビジョン', clNodes: 'ノード', clNodesOf: '{0} / {1}（リーダーを含む）', clLeader: 'リーダー', clName: 'ノード名',
+    clApplied: '適用済みリビジョン', clSync: '最終同期', clError: '同期エラー', never: 'なし', ago: '{0} 前',
+    clHintStandalone: '単独で動いています。--leader で起動するとクラスターのリーダーになり、他の fogping は --join で参加します。詳しくは docs/CLUSTER.md。',
+    clHintLeader: '登録なしのクラスターは {0} ノード（リーダーを含む）までです。{1} 台目の参加は断られ、参加済みのノードには影響しません。',
+    clHintFollower: '同期されたターゲットはこのホストで止められますが、変更はできません。離脱：fogping --leave=keep（このホストのターゲットにする）か --leave=stop（計測を止める）。',
+    colNode: 'ノード', colVersion: 'バージョン', colSeen: '最終接続', colConfig: '設定', upToDate: '最新', behind: '遅れ · リビジョン {0}',
+    revoked: '失効', revoke: '失効させる', confirmRevoke: 'ノード「{0}」を失効させますか？\nトークンはすぐ無効になり、ノードは最後に受け取った設定で計測を続けます。',
+    clash_local: 'このホストに同じ名前のターゲットがあります', clash_synced: '同期された別のターゲットがこの名前を使っています', clash_stopped: 'この名前はこのホストで止めたターゲットのものです', clash_deleted: 'この名前はこのホストで削除したターゲットのものです',
+    waiting: '初回の同期待ち', justNow: 'たった今',
+    codeTTL: '有効期間', codeUses: '参加回数', codeMake: '参加コードを作る',
+    codeOnce: '参加コードは今回だけ表示されます。{0} まで有効、{1} 回参加できます。参加するマシンで実行してください：',
     recordOnly: 'FOGPING は異常を画面とログに記録するだけで、通知はしません。アラートが必要なときは Zabbix がデータを取得して行います。',
   },
   en: {
@@ -441,6 +514,23 @@ const DICT = {
     ieConfirm: 'Import {0} targets', ieNothing: 'Nothing to import', ieTooBig: 'The file is larger than 1 MB.', ieFailed: 'Import failed:', ieDone: 'Imported {0} targets.',
     setView: 'This browser', setTheme: 'Theme', themeLight: 'Light', themeDark: 'Dark', setServer: 'This fogping',
     sVersion: 'Version', sRetention: 'Data kept', sRaw: 'Raw samples kept', sEditable: 'Targets editable', yes: 'yes', no: 'no (read-only)',
+    colOrigin: 'Source', oSynced: 'leader', oLocal: 'this host', pause: 'Pause probing', saveLocal: 'Save as local', resume: 'Resume',
+    confirmStop: 'Pause probing "{0}" on this host only?\nThe leader and the other nodes go on probing it. Resumed, it continues with the leader\'s current settings.',
+    saveLocalHint: 'Filled in with the settings of "{0}". Give it another name, add it as a local target, then pause the synced one.',
+    stoppedTitle: 'Paused on this host', stoppedHint: 'These targets come from the leader and are paused here only. Changes the leader makes to them apply when they are resumed.',
+    clashTitle: 'Not synced here', clashHint: 'These targets of the leader are not probed on this host. On a name clash the local target wins; renaming either one fixes it at the next sync.',
+    clTitle: 'Cluster', clRole: 'Role', rStandalone: 'standalone', rLeader: 'leader', rFollower: 'follower',
+    clRevision: 'Configuration revision', clNodes: 'Nodes', clNodesOf: '{0} / {1} (leader included)', clLeader: 'Leader', clName: 'Node name',
+    clApplied: 'Applied revision', clSync: 'Last sync', clError: 'Sync error', never: 'never', ago: '{0} ago',
+    clHintStandalone: 'Running on its own. Start with --leader to lead a cluster; other fogpings join with --join. See docs/CLUSTER.md.',
+    clHintLeader: 'Without registration a cluster runs up to {0} nodes, the leader included: a node joining as number {1} is refused, and nodes already in are not affected.',
+    clHintFollower: 'Synced targets can be paused here but not changed. To leave: fogping --leave=keep (they become local targets) or --leave=stop (they stop being probed).',
+    colNode: 'Node', colVersion: 'Version', colSeen: 'Last seen', colConfig: 'Configuration', upToDate: 'up to date', behind: 'behind · revision {0}',
+    revoked: 'revoked', revoke: 'Revoke', confirmRevoke: 'Revoke node "{0}"?\nIts token stops working at once; it goes on probing the last configuration it had.',
+    clash_local: 'a local target here has this name', clash_synced: 'another synced target here has this name', clash_stopped: 'the name belongs to a target paused here', clash_deleted: 'the name belongs to a deleted target here',
+    waiting: 'waiting for its first sync', justNow: 'just now',
+    codeTTL: 'Valid for', codeUses: 'Joins', codeMake: 'Make a join code',
+    codeOnce: 'The join code is shown this once. Valid until {0}, for {1} join(s). On the host that joins, run:',
     recordOnly: 'FOGPING records anomalies in the interface and its log; it sends no notices. For alerting, Zabbix pulls the data.',
   },
 };
@@ -512,6 +602,7 @@ if (!RANGES[range]) range = '6h';
 let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
 let cfgs = [];            // GET /api/targets: interval, pace, options per target
 let info = {};            // GET /api/version
+let cluster = { role: 'standalone' }; // GET /api/cluster
 let probeTypes = [];
 const series = new Map(); // `${name}|${range}` -> { at, model } or { at, error }
 const detail = new Map(); // name -> { at, p50recent, base95, avail }
@@ -520,6 +611,10 @@ let query = '';
 const cfgOf = name => cfgs.find(c => c.name === name);
 const typeInfo = type => probeTypes.find(p => p.type === type) || { type, label: String(type || '').toUpperCase(), uses_port: false, options: [] };
 const BAD = ['down', 'loss', 'jitter'];
+const isFollower = () => cluster.role === 'follower';
+const synced = c => !!c && c.origin === 'synced';
+const ago = sec => !sec ? T('never') : Date.now() / 1000 - sec < 60 ? T('justNow') : T('ago', fmtDur(Date.now() / 1000 - sec));
+const fullTime = sec => new Date(sec * 1000).toLocaleString(document.documentElement.lang);
 
 // ---- the model behind one fog chart --------------------------------------------
 // Raw rounds (windows up to 24 h) are pooled into time buckets and the five fog
@@ -830,10 +925,10 @@ function openPop(p) {
   const mAvail = metric(T('mAvail'), d ? fmtPct(d.avail) : '…', T('sAvail'));
   topBox.append(mP50, mP95, mJit, mLoss, mAvail);
   const acts = el('div', 'acts');
-  if (info.editable && c) {
-    const b = el('button', 'btn', T('edit')); b.type = 'button';
-    b.addEventListener('click', () => { closePop(p); location.hash = '#/targets'; setTimeout(() => fillForm(c), 0); });
-    acts.append(b);
+  if (info.editable && synced(c)) {
+    acts.append(button(T('pause'), '', () => { closePop(p); stopTarget(c); }));
+  } else if (info.editable && c) {
+    acts.append(button(T('edit'), '', () => { closePop(p); location.hash = '#/targets'; setTimeout(() => fillForm(c), 0); }));
   }
   topBox.append(acts);
   const hole = el('div', 'hole');
@@ -922,14 +1017,21 @@ function renderTargets() {
     sc.append(statusBadge(s ? s.status : 'nodata', s));
     tr.append(el('td', '', t.name), sc, el('td', '', typeInfo(t.type).label), el('td', 'mono', t.addr), el('td', '', t.group || ''),
               el('td', 'mono', t.interval_sec + ' s' + (t.interval_set ? '' : T('fromPace'))));
+    if (isFollower()) {
+      const o = el('td'); o.append(el('span', 'tag ' + (synced(t) ? 'synced' : 'local'), T(synced(t) ? 'oSynced' : 'oLocal')));
+      tr.append(o);
+    }
     const act = el('td', 'act');
-    if (info.editable) {
-      const ed = el('button', 'btn', T('edit')); ed.type = 'button'; ed.addEventListener('click', () => fillForm(t));
-      const del = el('button', 'btn danger', T('del')); del.type = 'button'; del.addEventListener('click', () => deleteTarget(t));
-      act.append(ed, ' ', del);
+    if (info.editable && synced(t)) {
+      // The leader's target: paused here, or copied into a local one; never edited.
+      act.append(button(T('pause'), '', () => stopTarget(t)), ' ', button(T('saveLocal'), '', () => saveAsLocal(t)));
+    } else if (info.editable) {
+      act.append(button(T('edit'), '', () => fillForm(t)), ' ', button(T('del'), 'danger', () => deleteTarget(t)));
     }
     tr.append(act); body.append(tr);
   });
+  $('thOrigin').hidden = !isFollower();
+  renderFollowerCards();
   $('tgtSum').textContent = T('tgtSum', cfgs.length);
   $('tgtForm').hidden = !info.editable; $('ieImport').hidden = !info.editable; $('dropHint').hidden = !info.editable;
   $('roHint').hidden = info.editable !== false;
@@ -1005,6 +1107,47 @@ $('tgtForm').addEventListener('submit', async e => {
     fillForm(null); await refresh(true);
   } catch (err) { $('tgtErr').textContent = err.message; }
 });
+function button(text, cls, onClick) {
+  const b = el('button', 'btn' + (cls ? ' ' + cls : ''), text); b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+async function targetAction(t, verb) {
+  try { await sendJSON('POST', `/api/targets/${t.id}/${verb}`); await refresh(true); }
+  catch (err) { $('tgtErr').textContent = err.message; }
+}
+function stopTarget(t) { if (confirm(T('confirmStop', t.name))) targetAction(t, 'stop'); }
+// A local copy of a synced target, to probe it differently here. The name has
+// to change: names are unique on a host, and the synced one keeps its own.
+function saveAsLocal(t) {
+  location.hash = '#/targets';
+  fillForm(Object.assign({}, t, { id: 0 }));
+  editingId = 0;
+  $('fSave').textContent = T('add');
+  $('fName').select();
+  $('ieMsg').className = 'ok-msg'; $('ieMsg').textContent = T('saveLocalHint', t.name);
+}
+// A follower's paused targets and the leader's targets not applied here.
+function renderFollowerCards() {
+  const st = cluster.status || {}, stopped = cluster.stopped || [];
+  const clashes = [...(st.conflicts || []), ...(st.skipped || [])];
+  $('stopCard').hidden = !isFollower() || !stopped.length;
+  $('clashCard').hidden = !isFollower() || !clashes.length;
+  const sb = $('stopRows'); sb.replaceChildren();
+  stopped.forEach(x => {
+    const tr = el('tr'), act = el('td', 'act');
+    if (info.editable) act.append(button(T('resume'), '', () => targetAction(x, 'resume')));
+    tr.append(el('td', '', x.name), act); sb.append(tr);
+  });
+  const cb = $('clashRows'); cb.replaceChildren();
+  // Name clashes come with a kind to word here; skipped targets with the
+  // validator's own (English) message, as the editor shows them.
+  clashes.forEach(x => {
+    const tr = el('tr');
+    tr.append(el('td', '', x.name), el('td', 'hint', x.kind ? T('clash_' + x.kind) : x.reason));
+    cb.append(tr);
+  });
+}
 async function deleteTarget(t) {
   if (!confirm(T('confirmDel', t.name))) return;
   try {
@@ -1077,6 +1220,64 @@ function renderSettings() {
   if (info.retention_days) kv(T('sRetention'), T('days', info.retention_days));
   if (info.hot_days) kv(T('sRaw'), T('days', info.hot_days));
   if (info.editable !== undefined) kv(T('sEditable'), info.editable ? T('yes') : T('no'));
+  renderCluster();
+}
+function renderCluster() {
+  const dl = $('clInfo'); dl.replaceChildren();
+  const kv = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
+  const role = cluster.role || 'standalone', leader = role === 'leader';
+  kv(T('clRole'), T({ standalone: 'rStandalone', leader: 'rLeader', follower: 'rFollower' }[role] || 'rStandalone'));
+  let hint = T('clHintStandalone');
+  if (leader) {
+    const nodes = cluster.nodes || [], live = nodes.filter(n => !n.revoked).length + 1;
+    kv(T('clRevision'), String(cluster.revision));
+    kv(T('clNodes'), T('clNodesOf', live, cluster.node_limit));
+    hint = T('clHintLeader', cluster.node_limit, cluster.node_limit + 1);
+    const body = $('clNodeRows'); body.replaceChildren();
+    nodes.forEach(n => {
+      const tr = el('tr'), cfg = el('td');
+      if (n.revoked) cfg.append(el('span', 'tag', T('revoked')));
+      else if (!n.applied_revision) cfg.textContent = T('waiting'); // it reports what it applied on its next pull
+      else cfg.textContent = n.applied_revision === cluster.revision ? T('upToDate') : T('behind', n.applied_revision);
+      const act = el('td', 'act');
+      if (info.editable && !n.revoked) act.append(button(T('revoke'), 'danger', () => revokeNode(n)));
+      tr.append(el('td', '', n.name), el('td', 'mono', n.addr || '–'), el('td', 'mono', n.version || '–'), el('td', '', ago(n.last_seen)), cfg, act);
+      body.append(tr);
+    });
+    $('clNodes').hidden = !nodes.length;
+  } else {
+    $('clNodes').hidden = true;
+  }
+  if (role === 'follower') {
+    const st = cluster.status || {};
+    kv(T('clLeader'), cluster.leader);
+    kv(T('clName'), cluster.node_name);
+    kv(T('clApplied'), st.applied_revision ? String(st.applied_revision) : '–');
+    kv(T('clSync'), ago(st.last_sync));
+    if (st.last_error) kv(T('clError'), st.last_error, 'err');
+    hint = T('clHintFollower');
+  }
+  $('clHint').textContent = hint;
+  $('codeForm').hidden = !(leader && info.editable);
+}
+async function revokeNode(n) {
+  if (!confirm(T('confirmRevoke', n.name))) return;
+  try { await sendJSON('DELETE', `/api/cluster/nodes/${n.id}`); await loadCluster(); renderCluster(); }
+  catch (err) { $('codeErr').textContent = err.message; }
+}
+// The code is shown once and kept nowhere: not in storage, not in the URL.
+$('codeForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('codeErr').textContent = '';
+  try {
+    const r = await sendJSON('POST', '/api/cluster/join-codes', { ttl_minutes: +$('cTTL').value, uses: +$('cUses').value || 1 });
+    $('codeOnce').textContent = T('codeOnce', fullTime(r.expires_at), r.uses);
+    $('codeCmd').textContent = `FOGPING_JOIN_CODE='${r.code}' ./fogping --join=${location.origin} --node-name=NAME`;
+    $('codeOut').hidden = false;
+  } catch (err) { $('codeErr').textContent = err.message; }
+});
+async function loadCluster() {
+  try { cluster = await getJSON('/api/cluster'); } catch (e) { /* keep the last known */ }
 }
 document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => {
   document.documentElement.dataset.theme = b.dataset.themeV;
@@ -1128,7 +1329,7 @@ async function refresh(withTargets) {
   const win = Math.min(RANGES[range], 86400) / 60;
   try {
     const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m`),
-      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null)]);
+      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster()]);
     summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
     if (t) cfgs = t;
   } catch (e) { summaryOK = false; }

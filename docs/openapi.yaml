@@ -888,7 +888,16 @@ components:
             last_sync: { type: integer, format: int64 }
             last_attempt: { type: integer, format: int64 }
             last_error: { type: string }
-            conflicts: { type: array, items: { type: object } }
+            conflicts:
+              type: array
+              description: "The leader's targets not probed here for a name clash; the local target wins."
+              items:
+                type: object
+                properties:
+                  uid: { type: string }
+                  name: { type: string }
+                  kind: { type: string, enum: [local, synced, stopped, deleted], description: What holds the name here. }
+                  reason: { type: string, description: The kind in English words. }
             skipped: { type: array, items: { type: object } }
         stopped:
           type: array

@@ -392,7 +392,7 @@ func TestApplyLeaderConfigRules(t *testing.T) {
 	if res.Added != 1 || res.Updated != 2 || len(res.Conflicts) != 1 || len(res.Skipped) != 2 {
 		t.Fatalf("result: %+v", res)
 	}
-	if res.Conflicts[0].Name != "mine" || !strings.Contains(res.Conflicts[0].Reason, "local") {
+	if c := res.Conflicts[0]; c.Name != "mine" || c.Kind != clashLocal || !strings.Contains(c.Reason, "local") {
 		t.Fatalf("conflict: %+v", res.Conflicts)
 	}
 	if o, act, _, id := originOf(t, s, "mine"); o != originLocal || !act || id != local.ID {
