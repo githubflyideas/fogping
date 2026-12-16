@@ -38,6 +38,7 @@ type setup struct {
 	users        map[string]string
 	localOnly    bool
 	probes       bool
+	publicOnly   bool // probes may only reach public addresses
 	cliPasswd    bool // a password was given on the command line (visible in ps)
 	tokenIgnored bool // a Zabbix token is set but --zabbix was not given
 }
@@ -46,6 +47,7 @@ type setup struct {
 type startFlags struct {
 	days                           int
 	localOnly, edit, zabbix, probe bool
+	publicOnly                     bool
 }
 
 // prepare turns flags, key=value arguments and the environment into a setup. It
@@ -78,6 +80,10 @@ func prepare(f startFlags, args []string, getenv func(string) string) (setup, []
 		s.cfg.Listen = "127.0.0.1" + portOf(s.cfg.Listen)
 	}
 	s.cfg.Editable = f.edit
+	s.publicOnly = f.publicOnly || getenv("FOGPING_PUBLIC_ONLY") == "1"
+	if s.publicOnly && s.probes {
+		problems = append(problems, errors.New("--public-only cannot be combined with --probes: an external prober can reach any address"))
+	}
 	// The security rule stands exactly as before; it is only collected with the rest.
 	if err := checkEditAllowed(s.cfg.Editable, len(users) > 0, f.localOnly); err != nil {
 		problems = append(problems, err)
@@ -123,6 +129,9 @@ func securitySummary(s setup, probesLoaded []string) []string {
 		line(false, "login", "off (only this machine can connect; put a reverse proxy with login in front)")
 	default:
 		line(true, "login", "OFF: anyone who can reach the port can see the charts")
+	}
+	if s.publicOnly {
+		line(false, "targets", "public addresses only (private, loopback, link-local and cloud-metadata addresses are refused)")
 	}
 	if s.cfg.Editable {
 		line(false, "editing", "on (targets can be changed in the web UI)")

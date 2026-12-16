@@ -40,7 +40,9 @@
         "port": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Required (1-65535) for tcp and http; ignored for ping." },
         "pace": { "enum": ["fast", "normal", "slow", ""], "default": "normal" },
         "options": { "type": "object", "description": "Settings of a type beyond the core fields; today only http takes any (see targets-format.md)." },
-        "interval": { "type": "integer", "minimum": 0, "maximum": 86400, "description": "Seconds; 0 or absent = use pace." }
+        "interval": { "type": "integer", "minimum": 0, "maximum": 86400, "description": "Seconds; 0 or absent = use pace." },
+        "group": { "type": "string", "maxLength": 64, "description": "Optional dashboard group." },
+        "uid": { "type": "string", "pattern": "^\\s*[0-9A-Fa-f]{32}\\s*$", "description": "Optional identity (32 hex digits), kept when no target on the importing host has it already." }
       },
       "if": {
         "properties": { "type": { "pattern": "^\\s*([Tt][Cc][Pp]|[Hh][Tt][Tt][Pp])\\s*$" } }

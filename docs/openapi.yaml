@@ -327,6 +327,25 @@ paths:
               schema: { $ref: "#/components/schemas/Series" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/summary:
+    get:
+      tags: [data]
+      operationId: getSummary
+      summary: Every target's status and dashboard numbers in one call, worst first.
+      parameters:
+        - name: window
+          in: query
+          description: Window for the numbers, a duration from 1m to 24h such as `1h`; default `4h`. Status and `hours` do not depend on it.
+          schema: { type: string }
+      responses:
+        "200":
+          description: See "`/api/summary`" in API.md.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/stats:
     get:
       tags: [data]
@@ -471,11 +490,14 @@ components:
         pace: { type: string, enum: ["", fast, normal, slow] }
         interval_sec: { type: integer }
         options: { type: object, description: Keys per the type's spec (OPTIONS.md). }
+        group: { type: string, description: "Optional dashboard group, at most 64 characters." }
+        uid: { type: string, description: "Ignored; the server assigns it." }
     Target:
       type: object
       required: [id, name, type, host, port, pace, interval_sec]
       properties:
         id: { type: integer, format: int64 }
+        uid: { type: string, description: "Identity kept through export, import and copied databases." }
         name: { type: string }
         type: { type: string }
         host: { type: string }
@@ -483,6 +505,7 @@ components:
         pace: { type: string }
         interval_sec: { type: integer }
         options: { type: object }
+        group: { type: string }
     Stats:
       type: object
       required: [rounds, p50, p90, p99, loss_pct, bursts, probe_errors]
@@ -496,10 +519,12 @@ components:
         probe_errors: { type: integer }
     TargetItem:
       type: object
-      required: [id, name, type, host, port, addr, interval_sec, interval_set, pace, down, last_1h, last_24h]
+      required: [id, uid, name, type, host, port, addr, interval_sec, interval_set, pace, down, last_1h, last_24h]
       properties:
         id: { type: integer, format: int64 }
+        uid: { type: string }
         name: { type: string }
+        group: { type: string }
         type: { type: string }
         host: { type: string }
         port: { type: integer }
@@ -543,6 +568,8 @@ components:
               pace: { type: string }
               interval: { type: integer }
               options: { type: object }
+              group: { type: string }
+              uid: { type: string }
               restores_history: { type: boolean }
         skip:
           type: array
@@ -585,6 +612,44 @@ components:
         loss: { type: number, description: Percent of packets lost. }
         n: { type: integer }
         bursts: { type: integer }
+        fog: { type: array, items: { type: number }, description: "p10, p25, p50, p75, p90 in ms. Absent when every packet was lost, and for buckets rolled up before fogping 1.7." }
+        p95: { type: number }
+        jitter: { type: number, description: Mean jitter in ms. }
+        max_loss: { type: number, description: Worst single round's loss in percent. }
+    Summary:
+      type: object
+      required: [window, counts, targets]
+      properties:
+        window: { type: integer, description: Seconds. }
+        counts:
+          type: object
+          description: Targets per status.
+          additionalProperties: { type: integer }
+        targets: { type: array, items: { $ref: "#/components/schemas/SummaryItem" } }
+    SummaryItem:
+      type: object
+      required: [id, uid, name, type, addr, status, p50, p95, jitter, loss_pct, bursts, rounds, hours]
+      properties:
+        id: { type: integer, format: int64 }
+        uid: { type: string }
+        name: { type: string }
+        group: { type: string }
+        type: { type: string }
+        addr: { type: string }
+        status: { type: string, enum: [down, loss, jitter, ok, nodata] }
+        probe_error: { type: string }
+        p50: { type: [number, "null"] }
+        p95: { type: [number, "null"] }
+        jitter: { type: [number, "null"] }
+        loss_pct: { type: [number, "null"] }
+        bursts: { type: integer }
+        rounds: { type: integer }
+        hours:
+          type: array
+          minItems: 24
+          maxItems: 24
+          items: { type: [number, "null"] }
+          description: Last 24 clock hours, oldest first; worst round's loss in percent, null when nothing was measured.
     Series:
       type: object
       required: [tier]

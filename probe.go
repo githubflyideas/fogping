@@ -111,6 +111,9 @@ func icmpRound(ctx context.Context, host string, packets int, gap, timeout time.
 	if err != nil {
 		return r, err
 	}
+	if err := checkPublic(net.IP(ip[:])); err != nil {
+		return r, err
+	}
 
 	fd, raw, err := icmpSocket()
 	if err != nil {
@@ -261,8 +264,11 @@ func tcpRound(ctx context.Context, host string, port, packets int, gap, timeout 
 	if len(ips) == 0 {
 		return r, fmt.Errorf("%s: no address", host)
 	}
+	if err := checkPublic(ips[0].IP); err != nil {
+		return r, err
+	}
 	addr := net.JoinHostPort(ips[0].IP.String(), strconv.Itoa(port))
-	d := net.Dialer{Timeout: timeout}
+	d := net.Dialer{Timeout: timeout, Control: guardConnect} // the check is repeated on the connected address
 	for i := 0; i < packets; i++ {
 		if ctx.Err() != nil {
 			return r, ctx.Err()

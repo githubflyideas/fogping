@@ -112,7 +112,7 @@ func (s *Store) EnsureTarget(t TargetCfg) error {
 	err := s.db.QueryRow(`SELECT id FROM targets WHERE name = ?`, t.Name).Scan(&id)
 	if err == sql.ErrNoRows {
 		var res sql.Result
-		if res, err = s.db.Exec(`INSERT INTO targets(name) VALUES(?)`, t.Name); err == nil {
+		if res, err = s.db.Exec(`INSERT INTO targets(name, uid) VALUES(?, `+newUID+`)`, t.Name); err == nil {
 			id, err = res.LastInsertId()
 		}
 	}
@@ -312,6 +312,14 @@ type Bucket struct {
 	Loss   float64   `json:"loss"`        // percent of packets, not rounds
 	N      int       `json:"n"`           // rounds in the bucket
 	Bursts int       `json:"bursts,omitempty"`
+	// Fog is p10,p25,p50,p75,p90: the bands of the fog chart. Absent when every
+	// packet was lost, and for buckets rolled up before fogping 1.7.
+	Fog []float64 `json:"fog,omitempty"`
+	// P95 and Jitter (mean, ms) are absent where Fog is.
+	P95    *float64 `json:"p95,omitempty"`
+	Jitter *float64 `json:"jitter,omitempty"`
+	// MaxLoss is the worst single round's loss in percent; absent before 1.7.
+	MaxLoss *float64 `json:"max_loss,omitempty"`
 }
 
 // ReadRange: up to a day, raw rounds; beyond, hourly buckets.
@@ -367,7 +375,7 @@ func (s *Store) queryHourly(ctx context.Context, name string, from, to int64) []
 	// A bucket is stamped with its start, so widen by one bucket to keep the one
 	// that straddles `from`.
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT t,lo,p50,p90,p99,hi,loss_pct,bursts,n FROM rounds_hourly
+		`SELECT t,lo,p50,p90,p99,hi,loss_pct,bursts,n,p10,p25,p75,p95,jitter,max_loss FROM rounds_hourly
 		  WHERE target_id=? AND t > ? AND t <= ? ORDER BY t`, id, from-bucketSec, to)
 	if err != nil {
 		log.Printf("query hourly: %v", err)
@@ -378,17 +386,30 @@ func (s *Store) queryHourly(ctx context.Context, name string, from, to int64) []
 	for rows.Next() {
 		var b Bucket
 		var q [5]sql.NullFloat64
-		if err := rows.Scan(&b.T, &q[0], &q[1], &q[2], &q[3], &q[4], &b.Loss, &b.Bursts, &b.N); err != nil {
+		var p10, p25, p75, p95, jit, maxLoss sql.NullFloat64
+		if err := rows.Scan(&b.T, &q[0], &q[1], &q[2], &q[3], &q[4], &b.Loss, &b.Bursts, &b.N,
+			&p10, &p25, &p75, &p95, &jit, &maxLoss); err != nil {
 			log.Printf("scan hourly: %v", err)
 			break
 		}
 		if q[0].Valid {
 			b.Q = []float64{q[0].Float64, q[1].Float64, q[2].Float64, q[3].Float64, q[4].Float64}
+			if p10.Valid {
+				b.Fog = []float64{p10.Float64, p25.Float64, q[1].Float64, p75.Float64, q[2].Float64}
+			}
 		}
+		b.P95, b.Jitter, b.MaxLoss = nullable(p95), nullable(jit), nullable(maxLoss)
 		out = append(out, b)
 	}
 	logRowsErr(ctx, "read hourly", rows)
 	return out
+}
+
+func nullable(v sql.NullFloat64) *float64 {
+	if !v.Valid {
+		return nil
+	}
+	return &v.Float64
 }
 
 // logRowsErr reports an error that ended a result set early. Without it a read
@@ -422,7 +443,10 @@ func (s *Store) Rollup(since, horizon int64) error {
 	type agg struct {
 		id, t                int64
 		sent, recv, n, burst int
-		q                    []any // 5 values, or 5 nils
+		q                    []any // lo,p50,p90,p99,hi then p10,p25,p75,p95: values, or all nil
+		jitSum               float64
+		jitN                 int
+		maxLoss              float64
 	}
 	var out []agg
 	var cur agg
@@ -432,10 +456,10 @@ func (s *Store) Rollup(since, horizon int64) error {
 		if !open {
 			return
 		}
-		cur.q = []any{nil, nil, nil, nil, nil}
+		cur.q = make([]any, len(rollupPcts))
 		if len(vals) > 0 {
 			sort.Float64s(vals)
-			for i, p := range []float64{0, .5, .9, .99, 1} {
+			for i, p := range rollupPcts {
 				cur.q[i] = round2(vals[int(float64(len(vals)-1)*p)])
 			}
 		}
@@ -460,7 +484,15 @@ func (s *Store) Rollup(since, horizon int64) error {
 		cur.recv += recv
 		cur.burst += burst
 		cur.n++
-		vals = append(vals, unpackSamples(blob)...)
+		if l := 100 * float64(sent-recv) / float64(sent); l > cur.maxLoss {
+			cur.maxLoss = l
+		}
+		ms := unpackSamples(blob)
+		if j, ok := roundJitter(ms); ok {
+			cur.jitSum += j
+			cur.jitN++
+		}
+		vals = append(vals, ms...)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -476,7 +508,8 @@ func (s *Store) Rollup(since, horizon int64) error {
 		return err
 	}
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO rounds_hourly
-	    (target_id,t,lo,p50,p90,p99,hi,loss_pct,bursts,n) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+	    (target_id,t,lo,p50,p90,p99,hi,p10,p25,p75,p95,loss_pct,bursts,n,jitter,max_loss)
+	    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		tx.Rollback()
 		return err
@@ -486,7 +519,13 @@ func (s *Store) Rollup(since, horizon int64) error {
 		if a.sent > 0 {
 			loss = 100 * float64(a.sent-a.recv) / float64(a.sent)
 		}
-		if _, err := stmt.Exec(a.id, a.t, a.q[0], a.q[1], a.q[2], a.q[3], a.q[4], loss, a.burst, a.n); err != nil {
+		var jit any
+		if a.jitN > 0 {
+			jit = round2(a.jitSum / float64(a.jitN))
+		}
+		args := append([]any{a.id, a.t}, a.q...)
+		args = append(args, loss, a.burst, a.n, jit, round2(a.maxLoss))
+		if _, err := stmt.Exec(args...); err != nil {
 			stmt.Close()
 			tx.Rollback()
 			return err
@@ -560,6 +599,24 @@ func (s *Store) reclaim() {
 	// keeps its old size and nothing looks reclaimed.
 	s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
 	log.Printf("reclaim: vacuumed, %d free pages returned to the filesystem", freelist)
+}
+
+// rollupPcts are the percentiles an hourly bucket keeps, in column order:
+// lo,p50,p90,p99,hi (since 1.0) then p10,p25,p75,p95 (schema 4).
+var rollupPcts = []float64{0, .5, .9, .99, 1, .1, .25, .75, .95}
+
+// roundJitter is the mean absolute difference between consecutive replies of a
+// round (RFC 3550's interarrival jitter without the smoothing). A round with
+// fewer than two replies has none.
+func roundJitter(ms []float64) (float64, bool) {
+	if len(ms) < 2 {
+		return 0, false
+	}
+	sum := 0.0
+	for i := 1; i < len(ms); i++ {
+		sum += math.Abs(ms[i] - ms[i-1])
+	}
+	return sum / float64(len(ms)-1), true
 }
 
 func round2(f float64) float64 { return float64(int(f*100+0.5)) / 100 }

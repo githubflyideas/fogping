@@ -22,6 +22,7 @@ var migrations = []func(tx *sql.Tx) error{
 	migrateV1,
 	migrateV2,
 	migrateV3,
+	migrateV4,
 }
 
 func schemaVersion() int { return len(migrations) }
@@ -147,6 +148,43 @@ func migrateV2(tx *sql.Tx) error {
 func migrateV3(tx *sql.Tx) error {
 	_, err := tx.Exec(`ALTER TABLE targets ADD COLUMN options TEXT NOT NULL DEFAULT ''`)
 	return err
+}
+
+// migrateV4 prepares targets for clusters and groups, and gives the hourly
+// rollup the numbers the dashboard and the fog chart draw.
+//
+// targets:
+//   - uid: a stable identity that survives export, import and copying the
+//     database to another host. Every existing row gets one here.
+//   - origin: "local" (added on this host) or "leader" (synced from a cluster
+//     leader). Everything that exists today was added here.
+//   - stopped: stopped on this host. Only synced targets use it; a local target
+//     is deleted instead.
+//   - grp: an optional group name for the dashboard ("group" is an SQL keyword).
+//
+// rounds_hourly: p10, p25, p75 and p95 percentiles, mean jitter and the worst
+// single round's loss. Buckets rolled up before this version keep NULL there
+// and readers fall back to the columns they had.
+func migrateV4(tx *sql.Tx) error {
+	for _, stmt := range []string{
+		`ALTER TABLE targets ADD COLUMN uid TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE targets ADD COLUMN origin TEXT NOT NULL DEFAULT 'local'`,
+		`ALTER TABLE targets ADD COLUMN stopped INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE targets ADD COLUMN grp TEXT NOT NULL DEFAULT ''`,
+		`UPDATE targets SET uid = lower(hex(randomblob(16))) WHERE uid = ''`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS targets_uid ON targets(uid)`,
+		`ALTER TABLE rounds_hourly ADD COLUMN p10 REAL`,
+		`ALTER TABLE rounds_hourly ADD COLUMN p25 REAL`,
+		`ALTER TABLE rounds_hourly ADD COLUMN p75 REAL`,
+		`ALTER TABLE rounds_hourly ADD COLUMN p95 REAL`,
+		`ALTER TABLE rounds_hourly ADD COLUMN jitter REAL`,
+		`ALTER TABLE rounds_hourly ADD COLUMN max_loss REAL`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("%s: %w", stmt, err)
+		}
+	}
+	return nil
 }
 
 // backupBeforeUpgrade copies the database before a schema upgrade. An upgraded

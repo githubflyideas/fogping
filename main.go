@@ -30,6 +30,7 @@ func main() {
 	showVer := flag.Bool("version", false, "print version")
 	zabbix := flag.Bool("zabbix", false, "serve a read-only GET /api/stats for the Zabbix template (needs FOGPING_ZABBIX_TOKEN)")
 	probes := flag.Bool("probes", false, "load external probers from ./probes (see docs/PROBE-PROTOCOL.md)")
+	public := flag.Bool("public-only", false, "probe public addresses only; refuse private, loopback, link-local (also FOGPING_PUBLIC_ONLY=1)")
 	check := flag.Bool("check", false, "check the configuration and this machine, report, and exit without starting")
 	genTokenPath := flag.String("gen-token", "", "write a new random Zabbix token to this file (owner-only) and exit")
 	args := aliasArgs(os.Args[1:])
@@ -66,8 +67,9 @@ func main() {
 		return
 	}
 
-	st, problems := prepare(startFlags{days: *days, localOnly: *localOnly, edit: *edit, zabbix: *zabbix, probe: *probes},
+	st, problems := prepare(startFlags{days: *days, localOnly: *localOnly, edit: *edit, zabbix: *zabbix, probe: *probes, publicOnly: *public},
 		append(authArgs, flag.Args()...), os.Getenv)
+	publicOnly = st.publicOnly
 	if *check {
 		os.Exit(runCheck(os.Stdout, st, problems))
 	}

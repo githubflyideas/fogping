@@ -32,7 +32,7 @@ const (
 	maxImportTargets     = 500
 )
 
-// fileTarget is one row of the file. Only these fields travel: no ids, history,
+// fileTarget is one row of the file. Only these fields travel: no row ids, history,
 // accounts or settings.
 type fileTarget struct {
 	Name     string `json:"name,omitempty"`
@@ -44,6 +44,11 @@ type fileTarget struct {
 	// Options are the prober-specific settings (options.go). Older readers ignore
 	// the field, as the format says they ignore any field they do not know.
 	Options map[string]any `json:"options,omitempty"`
+	// Group is the dashboard group; UID the target's identity, so a list moved to
+	// another host (a new cluster leader) keeps it. Both optional, both ignored
+	// by older readers.
+	Group string `json:"group,omitempty"`
+	UID   string `json:"uid,omitempty"`
 }
 
 type targetsFile struct {
@@ -55,7 +60,8 @@ type targetsFile struct {
 }
 
 func toFileTarget(t TargetCfg) fileTarget {
-	f := fileTarget{Name: t.Name, Type: t.Type, Host: t.Host, Pace: t.Pace, Interval: t.IntervalSec, Options: t.Options}
+	f := fileTarget{Name: t.Name, Type: t.Type, Host: t.Host, Pace: t.Pace, Interval: t.IntervalSec, Options: t.Options,
+		Group: t.Group, UID: t.UID}
 	if p, ok := proberFor(t.Type); ok {
 		f.Type = p.fileName
 		if p.usesPort {
@@ -111,6 +117,13 @@ func fromFileRow(raw json.RawMessage) (TargetCfg, string, error) {
 	t.Type = p.name
 	t.Name, t.Host, t.Port, t.Pace, t.IntervalSec = f.Name, f.Host, f.Port, f.Pace, f.Interval
 	t.Options = f.Options
+	t.Group = f.Group
+	if uid := strings.ToLower(strings.TrimSpace(f.UID)); uid != "" {
+		if !validUID(uid) {
+			return t, name, errors.New("uid must be 32 hex digits")
+		}
+		t.UID = uid
+	}
 	if err := normalizeTarget(&t); err != nil {
 		return t, name, err
 	}
@@ -302,4 +315,17 @@ func serveTargetsImport(w http.ResponseWriter, r *http.Request, store *Store, ru
 	log.Printf("targets: imported %d (skipped %d, invalid %d) from %s",
 		p.Imported, len(p.Skip), len(p.Invalid), r.RemoteAddr)
 	writeJSON(w, p)
+}
+
+// validUID accepts the shape fogping gives a target: 32 lowercase hex digits.
+func validUID(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }

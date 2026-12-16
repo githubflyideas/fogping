@@ -46,6 +46,10 @@ func (r *Runner) apply(fresh []TargetCfg) {
 	for id, lt := range r.live {
 		t, ok := want[id]
 		if ok && sameTarget(t, lt.cfg) {
+			// Same probe: keep it running, but take the labels that do not change
+			// what is probed (group), so the console shows the new ones.
+			lt.cfg = t
+			r.live[id] = lt
 			continue
 		}
 		close(lt.stop)
