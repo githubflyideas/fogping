@@ -399,7 +399,7 @@ async function loadTargets() {
   if ((!current || !visible.some(t => t.name === current)) && visible.length) current = visible[0].name;
 }
 
-let sel = null; // {from,to} 自定义查询区间(unix 秒)
+let sel = null; // {from,to} custom query range (unix seconds)
 
 // ---- Compare overlay ("same period" dashed line) ----
 // Fetch the same target for an earlier window (the current window moved back by
@@ -551,16 +551,16 @@ function describeChart(t, winLabel, info, st) {
   }
 }
 let renderSeq = 0;
-let inflight = null; // 正在飞的 series 请求 —— 新请求发起前先掐掉它,
-                     // 否则快速点击会在服务端堆起一串没人要的慢查询,互相拖死。
-let rendering = false; // 一次渲染(含慢速 band 查询)是否仍在进行
+let inflight = null; // the series request in flight: cancel it before starting a new one,
+                     // or fast clicking piles up slow queries nobody wants on the server, dragging each other down.
+let rendering = false; // whether a render (including the slow band query) is still running
 async function render() {
   const seq = ++renderSeq;
   rendering = true;
   try {
     await renderInner(seq);
   } finally {
-    if (seq === renderSeq) rendering = false; // 只有最新一次才解锁
+    if (seq === renderSeq) rendering = false; // only the latest render unlocks
   }
 }
 
@@ -588,12 +588,12 @@ async function renderInner(seq) {
   try {
     d = await (await fetch(url, { signal: ctl.signal })).json() || {};
   } catch (e) {
-    if (e.name === 'AbortError') return; // 被新点击取代,静默退出
+    if (e.name === 'AbortError') return; // replaced by a newer click: leave quietly
     throw e;
   } finally {
     if (inflight === ctl) inflight = null;
   }
-  if (seq !== renderSeq) return; // 过期响应:已切走,丢弃
+  if (seq !== renderSeq) return; // stale response: the view moved on, drop it
 
   // Two kinds of rows. Raw rounds carry samples; hourly buckets carry five
   // percentiles [min,p50,p90,p99,max]. They are not interchangeable: sorting a
@@ -610,7 +610,7 @@ async function renderInner(seq) {
       const { srt, med: rmed } = roundMedian(r);
       if (srt.length) median.push([ts, rmed]);
       srt.forEach(v => {
-        smoke.push([ts, v, rmed ? Math.abs(v - rmed) / rmed : 0]); // 维度2 = 偏离该轮中位数的比例
+        smoke.push([ts, v, rmed ? Math.abs(v - rmed) / rmed : 0]); // dimension 2 = deviation from the round's median, as a ratio
         pool.push(v);
       });
       sent += r.s; recv += r.r;
@@ -693,7 +693,7 @@ async function renderInner(seq) {
                formatter: v => {
                  const d = new Date(v);
                  const p = n => String(n).padStart(2, '0');
-                 // 长窗口显示日期,短窗口显示时刻;跨天时两行都给
+                 // long windows show dates, short ones times of day; both lines when crossing midnight
                  const span = sel ? (sel.to - sel.from) : minutes * 60;
                  if (span > 86400) return `${p(d.getMonth()+1)}-${p(d.getDate())}`;
                  if (span > 21600) return `${p(d.getMonth()+1)}-${p(d.getDate())}\n${p(d.getHours())}:${p(d.getMinutes())}`;
@@ -748,7 +748,7 @@ async function renderInner(seq) {
         if (i.b) html += ` <span style="color:${cssv('--alert')}">· ◆ burst z=${i.z ? i.z.toFixed(2) : '—'}</span>`;
         return html + cmpLine;
       } },
-    // 荧光束渐变:贴线的样本 = 炽亮核心,散开的样本渐冷渐暗
+    // phosphor-beam gradient: samples near the line glow hot, scattered ones cool and fade
     visualMap: { show: false, type: 'continuous', dimension: 2, min: 0, max: 0.5,
       seriesIndex: 0,
       inRange: { color: [cssv('--smoke-hot'), cssv('--smoke-mid'), cssv('--smoke-cool')],
@@ -834,7 +834,7 @@ $('tfilter').onclick = e => {
   render();
 };
 
-// 版本号显示在赞助栏标题;保留期决定哪些时间窗有意义
+// the version goes in the sponsor bar title; retention decides which windows make sense
 fetch('/api/version').then(r => r.json()).then(d => {
   if (d.editable) $('editBtn').style.display = '';
   // Read-only instance: the list is readable, so it can be exported; import
@@ -854,7 +854,7 @@ fetch('/api/version').then(r => r.json()).then(d => {
 }).catch(() => {});
 
 render();
-setInterval(() => { if (!rendering) render(); }, 60000); // 慢查询进行中时跳过本次自动刷新
+setInterval(() => { if (!rendering) render(); }, 60000); // skip this auto-refresh while a slow query is still running
 // Beyond 24h the chart draws hourly buckets: the smoke is the five percentiles per
 // hour rather than every sample — raw samples are only kept for hot_days (2 by default).
 

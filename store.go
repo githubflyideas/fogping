@@ -662,7 +662,7 @@ func calcStats(rounds []Round) Stats {
 	return st
 }
 
-// pct 要求已排序。
+// pct needs sorted input.
 func pct(sorted []float64, p float64) float64 {
 	if len(sorted) == 0 {
 		return 0

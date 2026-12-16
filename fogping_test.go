@@ -31,7 +31,7 @@ func TestRobustZ(t *testing.T) {
 }
 
 func BenchmarkRobustZ(b *testing.B) {
-	base := make([]float64, 240) // 4h 基线 @60s
+	base := make([]float64, 240) // 4h baseline at 60s
 	for i := range base {
 		base[i] = float64(i % 3)
 	}
@@ -126,7 +126,7 @@ func FuzzRobustZ(f *testing.F) {
 		for i, b := range raw {
 			series[i] = float64(b)
 		}
-		z := robustZ(x, series) // 不 panic、不产出 NaN 即可
+		z := robustZ(x, series) // enough that it neither panics nor returns NaN
 		if z != z {
 			t.Fatalf("NaN: x=%v series=%v", x, series)
 		}

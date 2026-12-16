@@ -1,8 +1,8 @@
 # syntax=docker/dockerfile:1
 # fogping multi-arch image: linux/amd64, linux/arm64, linux/arm/v7
 #
-# 与 json-ping 的区别：fogping 依赖 mattn/go-sqlite3（cgo），不能 CGO_ENABLED=0 交叉编译。
-# 这里用 tonistiigi/xx：构建机原生架构跑 clang，链接目标架构的 musl，静态产出，不走 QEMU。
+# Unlike json-ping, fogping needs mattn/go-sqlite3 (cgo), so it cannot cross-compile with CGO_ENABLED=0.
+# tonistiigi/xx runs clang natively on the build host and links the target's musl: static output, no QEMU.
 
 ARG GO_VERSION=1.27.5
 ARG XX_VERSION=1.6.1
@@ -13,7 +13,7 @@ FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
 COPY --from=xx / /
 RUN apk add --no-cache clang lld
 ARG TARGETPLATFORM
-# 目标架构的 C 运行时与头文件（sqlite3.c 编译要用）
+# the target's C runtime and headers (needed to compile sqlite3.c)
 RUN xx-apk add --no-cache musl-dev gcc
 
 WORKDIR /src
@@ -23,14 +23,14 @@ COPY . .
 
 ARG VERSION=dev
 ENV CGO_ENABLED=1
-# -extldflags -static：musl 全静态，运行层不需要任何 libc
-# sqlite_omit_load_extension：静态二进制里 dlopen 无意义，顺便去掉链接警告
+# -extldflags -static: fully static musl, the runtime layer needs no libc
+# sqlite_omit_load_extension: dlopen means nothing in a static binary, and it silences a link warning
 RUN xx-go build -trimpath -tags "timetzdata sqlite_omit_load_extension" \
       -ldflags="-s -w -X main.version=${VERSION} -linkmode external -extldflags -static" \
       -o /out/fogping . \
  && xx-verify --static /out/fogping
 
-# busybox:musl 约 1MB：提供 sh（入口脚本）和 wget（健康检查）
+# busybox:musl, about 1MB: provides sh (entrypoint script) and wget (health check)
 FROM busybox:1.37-musl
 
 LABEL org.opencontainers.image.title="fogping" \
@@ -42,7 +42,7 @@ COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /out/fogping /usr/local/bin/fogping
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/docker-entrypoint
 
-# 程序以工作目录为根，数据库落在 ./data/fogping.db → 容器内 /data/data/fogping.db
+# fogping works from its working directory: the database is ./data/fogping.db, i.e. /data/data/fogping.db in the container
 RUN mkdir -p /data/data && chown -R 65532:65532 /data
 WORKDIR /data
 
@@ -50,17 +50,17 @@ ENV TZ=UTC
 VOLUME /data
 EXPOSE 8518
 
-# 默认非 root；bind mount 时推荐 --user $(id -u):$(id -g) 与宿主目录属主对齐。
-# ICMP 用的是非特权 ping socket：Docker 20.10+ 默认在容器 netns 里放开 ping_group_range，无需 NET_RAW。
+# Not root by default; with a bind mount, --user $(id -u):$(id -g) matches the host directory's owner.
+# ICMP uses the unprivileged ping socket: Docker 20.10+ opens ping_group_range in the container netns, so no NET_RAW is needed.
 USER 65532:65532
 
-# /api/version 不经过登录，开启 user=/passwd= 后健康检查依然有效
+# /api/version needs no login, so the health check still works with user=/passwd= set
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
   CMD wget -q -O /dev/null http://127.0.0.1:8518/api/version || exit 1
 
-# 参数原样传给 fogping，例如：
+# Arguments go to fogping unchanged, for example:
 #   docker run ... githubflyideas/fogping --edit user=admin passwd=change-me
-# 不方便改命令行的场景（Docker Desktop / NAS / RouterOS）用环境变量：
+# Where the command line is hard to change (Docker Desktop, NAS, RouterOS), use environment variables:
 #   FOGPING_EDIT=1  FOGPING_USER=admin  FOGPING_PASSWD=change-me  FOGPING_DAYS=30
 ENTRYPOINT ["docker-entrypoint"]
 CMD []

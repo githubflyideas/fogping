@@ -1,6 +1,6 @@
 # Multi-arch image → Docker Hub + GHCR.
-# 需要：仓库 Variables 里设 DOCKERHUB_USER；Secrets 里设 DOCKERHUB_TOKEN（Docker Hub Access Token, Read & Write）
-# PR 只构建不推送，用来验证 Dockerfile。
+# Needs: DOCKERHUB_USER in the repository Variables and DOCKERHUB_TOKEN in Secrets (a Docker Hub access token, Read & Write).
+# Pull requests only build, without pushing, to check the Dockerfile.
 name: docker
 
 on:
@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write   # 推 GHCR 用
+      packages: write   # to push to GHCR
     env:
       PUSH: ${{ github.event_name != 'pull_request' }}
       VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
@@ -112,6 +112,6 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: VERSION=${{ env.VERSION }}
-          provenance: false   # 避免部分平台（如 RouterOS）解析 manifest 时遇到 attestation 条目
+          provenance: false   # some platforms (RouterOS) fail on attestation entries in the manifest
           cache-from: type=gha
           cache-to: type=gha,mode=max
