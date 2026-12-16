@@ -146,8 +146,11 @@ func httpRound(ctx context.Context, t TargetCfg, packets int, gap, timeout time.
 			// skip DNS, TCP and TLS and measure only the server: a much smaller
 			// number than probe 1.
 			DisableKeepAlives: true,
-			TLSClientConfig:   &tls.Config{MinVersion: tls.VersionTLS12}, // certificates ARE verified
-			Proxy:             nil,                                       // never a proxy taken from the environment
+			// In public-only mode every connection, redirects included, is checked
+			// on the address actually connected to (see publiconly.go).
+			DialContext:     (&net.Dialer{Timeout: timeout, Control: guardConnect}).DialContext,
+			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, // certificates ARE verified
+			Proxy:           nil,                                       // never a proxy taken from the environment
 			// A server chooses how much it sends before the body. Bound it: the default is
 			// 1 MB per probe, from a machine we do not control.
 			MaxResponseHeaderBytes: 64 << 10,

@@ -123,3 +123,11 @@ Sibling project: [pingping](https://github.com/githubflyideas/pingping) (the sam
 [GitHub Sponsors](https://github.com/sponsors/githubflyideas)
 
 License: Apache 2.0
+
+## Running fogping as a service for other people
+
+`--public-only` (or `FOGPING_PUBLIC_ONLY=1`) makes fogping probe public internet
+addresses only. Loopback, private, link-local, carrier-grade NAT, documentation
+ranges and the cloud metadata address (169.254.169.254) are refused, checked on the
+address actually connected to, so a name that resolves to a private address, DNS
+rebinding and HTTP redirects are caught too. It cannot be combined with `--probes`.
