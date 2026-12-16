@@ -26,8 +26,23 @@ file was added are described on the GitHub Releases page.
   Target files carry it; on import it is kept unless the host already has it.
 - `--public-only` refuses to probe private, loopback and other non-public
   addresses.
-- Database schema 4. Upgrading is automatic and backs the database up first
-  (`fogping.db.bak-v3`); fogping 1.6 cannot open a database once upgraded.
+- Clusters (docs/CLUSTER.md). `--leader` makes a host the keeper of the
+  target list; `--join=URL` with a join code (`FOGPING_JOIN_CODE`) makes another
+  follow it. Followers pull the leader's targets every minute (ETag, revision
+  number) and probe them from where they are, keeping their own history. A
+  follower can stop a synced target locally (`POST /api/targets/{id}/stop`,
+  `/resume`) and, with `--edit`, add its own local targets, which sync never
+  touches; on a name clash the local target wins and the clash is reported.
+  Join codes live in the leader's memory only; node tokens are 256-bit and the
+  leader stores only their SHA-256; `cluster.json` is owner-only. Up to 3 nodes,
+  the leader included, run without registration: a fourth join is refused, and
+  nodes already in never stop. `--leave=keep|stop` leaves. New routes:
+  `GET /api/cluster`, `POST /api/cluster/join-codes`,
+  `DELETE /api/cluster/nodes/{id}`, `POST /api/cluster/join`,
+  `GET /api/cluster/config`. Targets carry an `origin` (`local` or `synced`).
+- Database schema 5 (cluster tables and revision triggers). Upgrading is
+  automatic and backs the database up first (`fogping.db.bak-v3` or
+  `fogping.db.bak-v4`); fogping 1.6 cannot open a database once upgraded.
 
 ## 1.6.2 - 2026-12-14
 

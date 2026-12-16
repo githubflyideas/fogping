@@ -11,8 +11,8 @@ info:
 
     "session" below means the `fogping_session` cookie from `POST /api/login`
     when fogping was started with a login; without a login, anyone may call
-    those endpoints. `GET /api/stats` is the only endpoint that takes a bearer
-    token, and that token is read-only.
+    those endpoints. `GET /api/stats` takes the read-only Zabbix token as a
+    bearer token, and `GET /api/cluster/config` a cluster node's token.
 
     `openapi_test.go` (`TestOpenAPIMatchesRoutes`) fails when this file and the
     routes the code registers differ.
@@ -33,6 +33,8 @@ tags:
     description: Read and change what is probed.
   - name: data
     description: Measurements.
+  - name: cluster
+    description: Leader and followers (CLUSTER.md).
 security:
   - session: []
 paths:
@@ -366,6 +368,185 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /api/targets/{id}/stop:
+    parameters:
+      - $ref: "#/components/parameters/TargetID"
+    post:
+      tags: [targets, cluster]
+      operationId: stopTarget
+      summary: Stop a synced target on this follower only (needs `--edit`).
+      responses:
+        "200":
+          description: The stopped target.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/targets/{id}/resume:
+    parameters:
+      - $ref: "#/components/parameters/TargetID"
+    post:
+      tags: [targets, cluster]
+      operationId: resumeTarget
+      summary: Resume a synced target stopped here (needs `--edit`); it comes back with the next sync.
+      responses:
+        "200":
+          description: The resumed target.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/cluster:
+    get:
+      tags: [cluster]
+      operationId: getCluster
+      summary: This node's role in a cluster and what there is to see for it.
+      responses:
+        "200":
+          description: See "Clusters" in API.md.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/cluster/join-codes:
+    post:
+      tags: [cluster]
+      operationId: createJoinCode
+      summary: Make a join code (leader, needs `--edit`).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ttl_minutes: { type: integer, minimum: 1, maximum: 1440, description: "Default 15." }
+                uses: { type: integer, minimum: 1, maximum: 100, description: "Default 1." }
+      responses:
+        "200":
+          description: The code. It is shown once and kept only in the leader's memory.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expires_at, uses]
+                properties:
+                  code: { type: string }
+                  expires_at: { type: integer, format: int64 }
+                  uses: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/cluster/join:
+    post:
+      tags: [cluster]
+      operationId: joinCluster
+      summary: Admit a follower for a join code (leader). `fogping --join` calls it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, node_name]
+              properties:
+                code: { type: string }
+                node_name: { type: string, maxLength: 64 }
+      responses:
+        "200":
+          description: The node's token. The leader keeps only its SHA-256.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [node_id, node_name, token]
+                properties:
+                  node_id: { type: integer, format: int64 }
+                  node_name: { type: string }
+                  token: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/cluster/config:
+    get:
+      tags: [cluster]
+      operationId: getClusterConfig
+      summary: The configuration a follower pulls (leader).
+      security:
+        - node: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
+        - name: Fogping-Applied-Revision
+          in: header
+          description: The revision the follower runs now; shown in the leader's node list.
+          schema: { type: integer }
+        - name: Fogping-Version
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: The leader's own active targets and their revision.
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeaderConfig" }
+        "304":
+          description: Unchanged since the ETag sent.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/cluster/nodes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    delete:
+      tags: [cluster]
+      operationId: revokeNode
+      summary: Revoke a follower's token (leader, needs `--edit`). It keeps probing its last configuration.
+      responses:
+        "200":
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
 components:
   securitySchemes:
     session:
@@ -376,6 +557,10 @@ components:
       type: http
       scheme: bearer
       description: The read-only Zabbix token; accepted by `GET /api/stats` only.
+    node:
+      type: http
+      scheme: bearer
+      description: A cluster node's token, from `POST /api/cluster/join`; accepted by `GET /api/cluster/config` only.
   parameters:
     TargetID:
       name: id
@@ -506,6 +691,7 @@ components:
         interval_sec: { type: integer }
         options: { type: object }
         group: { type: string }
+        origin: { type: string, enum: [local, synced] }
     Stats:
       type: object
       required: [rounds, p50, p90, p99, loss_pct, bursts, probe_errors]
@@ -519,12 +705,13 @@ components:
         probe_errors: { type: integer }
     TargetItem:
       type: object
-      required: [id, uid, name, type, host, port, addr, interval_sec, interval_set, pace, down, last_1h, last_24h]
+      required: [id, uid, name, type, host, port, addr, interval_sec, interval_set, pace, origin, down, last_1h, last_24h]
       properties:
         id: { type: integer, format: int64 }
         uid: { type: string }
         name: { type: string }
         group: { type: string }
+        origin: { type: string, enum: [local, synced], description: "synced: from the cluster leader." }
         type: { type: string }
         host: { type: string }
         port: { type: integer }
@@ -650,6 +837,68 @@ components:
           maxItems: 24
           items: { type: [number, "null"] }
           description: Last 24 clock hours, oldest first; worst round's loss in percent, null when nothing was measured.
+    WireTarget:
+      type: object
+      required: [uid, name, type, host, port, pace, interval_sec]
+      properties:
+        uid: { type: string }
+        name: { type: string }
+        type: { type: string }
+        host: { type: string }
+        port: { type: integer }
+        pace: { type: string }
+        interval_sec: { type: integer }
+        options: { type: object }
+        group: { type: string }
+    LeaderConfig:
+      type: object
+      required: [protocol, revision, targets]
+      properties:
+        protocol: { type: integer, const: 1 }
+        revision: { type: integer, format: int64 }
+        targets: { type: array, items: { $ref: "#/components/schemas/WireTarget" } }
+    ClusterNode:
+      type: object
+      required: [id, name, created, last_seen, applied_revision, version, addr, revoked]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        created: { type: integer, format: int64 }
+        last_seen: { type: integer, format: int64, description: "0 = never pulled." }
+        applied_revision: { type: integer, format: int64 }
+        version: { type: string }
+        addr: { type: string }
+        revoked: { type: boolean }
+    ClusterInfo:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [standalone, leader, follower] }
+        revision: { type: integer, format: int64, description: Leader. }
+        node_limit: { type: integer, description: "Leader: nodes allowed without registration, the leader included." }
+        nodes: { type: array, items: { $ref: "#/components/schemas/ClusterNode" }, description: Leader. }
+        leader: { type: string, description: Follower. }
+        node_name: { type: string, description: Follower. }
+        node_id: { type: integer, format: int64, description: Follower. }
+        status:
+          type: object
+          description: Follower.
+          properties:
+            applied_revision: { type: integer, format: int64 }
+            last_sync: { type: integer, format: int64 }
+            last_attempt: { type: integer, format: int64 }
+            last_error: { type: string }
+            conflicts: { type: array, items: { type: object } }
+            skipped: { type: array, items: { type: object } }
+        stopped:
+          type: array
+          description: "Follower: synced targets stopped here."
+          items:
+            type: object
+            properties:
+              id: { type: integer, format: int64 }
+              uid: { type: string }
+              name: { type: string }
     Series:
       type: object
       required: [tier]

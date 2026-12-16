@@ -14,10 +14,11 @@ type Config struct {
 	Listen        string
 	DataDir       string
 	Probe         ProbeCfg
-	HotDays       int    // full samples kept this long
-	RetentionDays int    // downsampled data kept this long
-	Editable      bool   // --edit: web UI may create/update/delete targets
-	StatsToken    string // non-empty turns on GET /api/stats (stats.go)
+	HotDays       int      // full samples kept this long
+	RetentionDays int      // downsampled data kept this long
+	Editable      bool     // --edit: web UI may create/update/delete targets
+	StatsToken    string   // non-empty turns on GET /api/stats (stats.go)
+	Cluster       *Cluster // nil: standalone; otherwise leader or follower (cluster.go)
 }
 
 func defaultConfig() *Config {
@@ -64,6 +65,9 @@ type TargetCfg struct {
 	Options map[string]any `json:"options,omitempty"`
 	// Group is an optional label the dashboard folds targets under.
 	Group string `json:"group,omitempty"`
+	// Origin is "local" (added here) or "synced" (from the cluster leader).
+	// The server sets it; a client cannot.
+	Origin string `json:"origin,omitempty"`
 }
 
 type ProbeCfg struct {

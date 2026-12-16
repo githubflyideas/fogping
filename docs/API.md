@@ -66,12 +66,19 @@ These are enforced by tests (`api_test.go`): code that breaks one does not pass 
 | GET | /api/probe-types | session | The probe types this fogping can run, in display order: `[{"type", "label", "uses_port", "options"}]`; `options` are the type's own settings ([spec](OPTIONS.md)). The UI builds its type filter and form from it. |
 | GET | /api/targets | session | Every target with its last-hour and last-day summary. |
 | POST | /api/targets | session, `--edit` | Create a target. Unknown fields are refused. Body fields: `name`, `type`, `host`, `port`, `pace`, `interval_sec`, `options` (an object; keys per [the type's spec](OPTIONS.md)), and `group` (optional dashboard group, at most 64 characters). Every target gets a `uid` from the server. |
-| PUT | /api/targets/{id} | session, `--edit` | Replace a target. |
-| DELETE | /api/targets/{id} | session, `--edit` | Delete a target (its history is kept). |
+| PUT | /api/targets/{id} | session, `--edit` | Replace a target. On a cluster follower only local targets can be replaced; a synced one gets `409`. |
+| DELETE | /api/targets/{id} | session, `--edit` | Delete a target (its history is kept). On a follower a synced target is stopped instead (`409` here). |
+| POST | /api/targets/{id}/stop | session, `--edit` | Follower: stop a synced target on this host only. Syncs leave it stopped. |
+| POST | /api/targets/{id}/resume | session, `--edit` | Follower: resume a stopped synced target; it comes back with the next sync, as the leader has it now. |
 | GET | /api/targets/export | session | The target list as a `netping-targets` file ([format](targets-format.md)). |
 | POST | /api/targets/import | session, `--edit` | Import a `netping-targets` file. `?dry_run=1` reports without applying. |
 | GET | /api/series | session | Rounds for one target: `?target=NAME` and either `?minutes=N` or `?from=&to=` (Unix seconds). |
 | GET | /api/summary | session | Every target's status and dashboard row in one call, worst first: `?window=4h` (1m to 24h). See below. |
+| GET | /api/cluster | session | This node's role (`standalone`, `leader`, `follower`) and, per role, the nodes or the sync status. See "Clusters" below. |
+| POST | /api/cluster/join-codes | session, `--edit` | Leader: make a join code. Body (optional) `{"ttl_minutes": 15, "uses": 1}`. |
+| POST | /api/cluster/join | join code | Leader: admit a follower. Body `{"code", "node_name"}`; returns the node's token once. `fogping --join` calls it. |
+| GET | /api/cluster/config | node token | Leader: the configuration a follower pulls, with an `ETag` (`304` when unchanged). |
+| DELETE | /api/cluster/nodes/{id} | session, `--edit` | Leader: revoke a follower. It keeps probing its last configuration. |
 | GET | /api/stats | bearer token | Per-target summary of the last 5 minutes, for Zabbix. Exists only with `--zabbix` ([template](../zabbix/template_fogping/7.0/README.md)). |
 
 "session" means: a signed-in session when fogping was started with a login,
@@ -124,4 +131,31 @@ Targets come worst first: by status in that order, then loss, then p95. `p50`,
 no measured round. `hours` is the last 24 clock hours, oldest first and the
 current hour last: the worst single round's loss in percent, `null` for an hour
 with nothing measured.
+
+## Clusters
+
+Endpoints under `/api/cluster/` other than `GET /api/cluster` answer `404` on a
+fogping that was not started with `--leader`. How clusters work:
+[CLUSTER.md](CLUSTER.md).
+
+`GET /api/cluster` on a leader:
+
+```json
+{"role": "leader", "revision": 42, "node_limit": 3,
+ "nodes": [{"id": 1, "name": "sh-01", "created": 1700000000, "last_seen": 1700000600,
+            "applied_revision": 42, "version": "1.7.0", "addr": "198.51.100.4:51234", "revoked": false}]}
+```
+
+On a follower:
+
+```json
+{"role": "follower", "leader": "https://leader.example.com", "node_name": "sh-01", "node_id": 1,
+ "status": {"applied_revision": 42, "last_sync": 1700000600, "last_attempt": 1700000600,
+            "conflicts": [{"uid": "…", "name": "dns", "reason": "a local target here has this name"}],
+            "skipped": []},
+ "stopped": [{"id": 7, "uid": "…", "name": "cdn-tokyo"}]}
+```
+
+`GET /api/targets` gives every target an `origin`: `local` (added on this host)
+or `synced` (from the leader).
 

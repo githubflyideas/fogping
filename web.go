@@ -80,6 +80,9 @@ type webApp struct {
 	users    map[string]string
 	sess     *sessions
 	throttle *loginThrottle
+	// clusterThrottle counts wrong join codes and node tokens per address, apart
+	// from logins, so followers polling do not lock out a person.
+	clusterThrottle *loginThrottle
 }
 
 func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) http.Handler {
@@ -90,7 +93,7 @@ func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) htt
 // which pattern serves a request.
 func buildMux(cfg *Config, store *Store, run *Runner, users map[string]string) *http.ServeMux {
 	a := &webApp{cfg: cfg, store: store, run: run, users: users,
-		sess: &sessions{m: map[string]time.Time{}}, throttle: newLoginThrottle()}
+		sess: &sessions{m: map[string]time.Time{}}, throttle: newLoginThrottle(), clusterThrottle: newLoginThrottle()}
 	mux := http.NewServeMux()
 	a.registerPages(mux)
 	a.registerAuth(mux)
@@ -98,6 +101,7 @@ func buildMux(cfg *Config, store *Store, run *Runner, users map[string]string) *
 	a.registerTargets(mux)
 	mux.HandleFunc("GET /api/series", a.guard(a.handleSeries))
 	mux.HandleFunc("GET /api/summary", a.guard(a.handleSummary))
+	a.registerCluster(mux)
 	registerStats(mux, cfg.StatsToken, store, run)
 	return mux
 }
@@ -249,6 +253,7 @@ type targetItem struct {
 	IntervalSet int            `json:"interval_set"` // explicit override, 0 = from pace
 	Pace        string         `json:"pace"`
 	Options     map[string]any `json:"options,omitempty"`
+	Origin      string         `json:"origin"`
 	Down        bool           `json:"down"`
 	ProbeError  string         `json:"probe_error,omitempty"` // why the latest round could not be measured
 	Last1h      Stats          `json:"last_1h"`
@@ -274,7 +279,7 @@ func (a *webApp) targetItem(t TargetCfg, now time.Time) targetItem {
 	down, probeErr := latestState(rec)
 	return targetItem{
 		ID: t.ID, UID: t.UID, Name: t.Name, Group: t.Group, Type: t.Type, Host: t.Host, Port: t.Port, Addr: targetAddr(t),
-		IntervalSec: int(iv.Seconds()), IntervalSet: t.IntervalSec, Pace: pace, Options: t.Options, Down: down, ProbeError: probeErr,
+		IntervalSec: int(iv.Seconds()), IntervalSet: t.IntervalSec, Pace: pace, Options: t.Options, Origin: t.Origin, Down: down, ProbeError: probeErr,
 		Last1h:  calcStats(rec),
 		Last24h: calcStats(a.store.Recent(t.Name, now.Add(-24*time.Hour).Unix())),
 	}
@@ -369,7 +374,8 @@ func badTargetJSON(w http.ResponseWriter, err error) {
 
 func (a *webApp) done(w http.ResponseWriter, t TargetCfg, err error, verb string) {
 	switch {
-	case errors.Is(err, errNameTaken), errors.Is(err, errNameDeleted):
+	case errors.Is(err, errNameTaken), errors.Is(err, errNameDeleted), errors.Is(err, errNameSynced),
+		errors.Is(err, errSynced), errors.Is(err, errNotSynced), errors.Is(err, errNotStopped):
 		jsonErr(w, http.StatusConflict, err.Error())
 	case errors.Is(err, errNotFound):
 		jsonErr(w, http.StatusNotFound, err.Error())
@@ -401,6 +407,42 @@ func (a *webApp) registerTargets(mux *http.ServeMux) {
 	}))
 	mux.HandleFunc("PUT /api/targets/{id}", a.write(a.updateTarget))
 	mux.HandleFunc("DELETE /api/targets/{id}", a.write(a.deleteTarget))
+	mux.HandleFunc("POST /api/targets/{id}/stop", a.write(a.stopTarget))
+	mux.HandleFunc("POST /api/targets/{id}/resume", a.write(a.resumeTarget))
+}
+
+// registerCluster adds the cluster routes. They exist on every instance, so a
+// client always gets a reason: on one that is not a leader the leader routes
+// answer 404 saying so.
+func (a *webApp) registerCluster(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/cluster", a.guard(a.handleCluster))
+	mux.HandleFunc("POST /api/cluster/join", a.handleJoin)
+	mux.HandleFunc("GET /api/cluster/config", a.handleConfig)
+	mux.HandleFunc("POST /api/cluster/join-codes", a.write(a.createJoinCode))
+	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", a.write(a.revokeClusterNode))
+}
+
+func (a *webApp) targetByID(id int64) TargetCfg {
+	for _, x := range a.run.Targets() {
+		if x.ID == id {
+			return x
+		}
+	}
+	return TargetCfg{ID: id}
+}
+
+func (a *webApp) stopTarget(w http.ResponseWriter, r *http.Request, id int64) {
+	a.done(w, a.targetByID(id), a.store.StopTarget(id), "stopped")
+}
+
+func (a *webApp) resumeTarget(w http.ResponseWriter, r *http.Request, id int64) {
+	err := a.store.ResumeTarget(id)
+	if err == nil {
+		a.cfg.Cluster.requestSync()
+	}
+	var t TargetCfg
+	a.store.db.QueryRow(`SELECT id, uid, name FROM targets WHERE id=?`, id).Scan(&t.ID, &t.UID, &t.Name)
+	a.done(w, t, err, "resumed")
 }
 
 func (a *webApp) createTarget(w http.ResponseWriter, r *http.Request, _ int64) {
@@ -419,13 +461,7 @@ func (a *webApp) updateTarget(w http.ResponseWriter, r *http.Request, id int64) 
 }
 
 func (a *webApp) deleteTarget(w http.ResponseWriter, r *http.Request, id int64) {
-	var t TargetCfg
-	for _, x := range a.run.Targets() {
-		if x.ID == id {
-			t = x
-		}
-	}
-	a.done(w, t, a.store.DeactivateTarget(id), "deleted")
+	a.done(w, a.targetByID(id), a.store.DeactivateTarget(id), "deleted")
 }
 
 // handleSeries returns raw rounds. Supports either minutes=N (recent window)

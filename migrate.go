@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Schema versions. The database records the last migration applied in
@@ -23,6 +24,7 @@ var migrations = []func(tx *sql.Tx) error{
 	migrateV2,
 	migrateV3,
 	migrateV4,
+	migrateV5,
 }
 
 func schemaVersion() int { return len(migrations) }
@@ -182,6 +184,53 @@ func migrateV4(tx *sql.Tx) error {
 	} {
 		if _, err := tx.Exec(stmt); err != nil {
 			return fmt.Errorf("%s: %w", stmt, err)
+		}
+	}
+	return nil
+}
+
+// migrateV5 adds what a cluster leader keeps: the configuration revision and
+// the follower nodes.
+//
+// The revision counts changes to the leader's own (local) targets. Triggers
+// keep it, so no write path can forget to: the editor, an import and anything
+// added later all bump it, and only when something a follower receives
+// actually changed.
+//
+// A node's token is stored as its SHA-256 only; the token itself exists on the
+// follower alone.
+func migrateV5(tx *sql.Tx) error {
+	const bump = `UPDATE cluster_meta SET v = v + 1 WHERE k = 'revision';`
+	for _, stmt := range []string{
+		`CREATE TABLE cluster_meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)`,
+		`INSERT INTO cluster_meta(k, v) VALUES('revision', 1)`,
+		`CREATE TABLE cluster_nodes (
+		   id               INTEGER PRIMARY KEY AUTOINCREMENT,
+		   name             TEXT    NOT NULL,
+		   token_sha256     TEXT    NOT NULL UNIQUE,
+		   created          INTEGER NOT NULL,
+		   last_seen        INTEGER NOT NULL DEFAULT 0,
+		   applied_revision INTEGER NOT NULL DEFAULT 0,
+		   version          TEXT    NOT NULL DEFAULT '',
+		   addr             TEXT    NOT NULL DEFAULT '',
+		   revoked          INTEGER NOT NULL DEFAULT 0
+		 )`,
+		`CREATE TRIGGER targets_rev_insert AFTER INSERT ON targets
+		   WHEN NEW.origin = 'local' AND NEW.active = 1
+		 BEGIN ` + bump + ` END`,
+		`CREATE TRIGGER targets_rev_update AFTER UPDATE ON targets
+		   WHEN ((NEW.origin = 'local' AND NEW.active = 1) OR (OLD.origin = 'local' AND OLD.active = 1))
+		   AND (NEW.uid IS NOT OLD.uid OR NEW.name IS NOT OLD.name OR NEW.type IS NOT OLD.type
+		     OR NEW.host IS NOT OLD.host OR NEW.port IS NOT OLD.port OR NEW.pace IS NOT OLD.pace
+		     OR NEW.interval_sec IS NOT OLD.interval_sec OR NEW.options IS NOT OLD.options
+		     OR NEW.grp IS NOT OLD.grp OR NEW.active IS NOT OLD.active OR NEW.origin IS NOT OLD.origin)
+		 BEGIN ` + bump + ` END`,
+		`CREATE TRIGGER targets_rev_delete AFTER DELETE ON targets
+		   WHEN OLD.origin = 'local' AND OLD.active = 1
+		 BEGIN ` + bump + ` END`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("%s: %w", strings.Join(strings.Fields(stmt)[:3], " "), err)
 		}
 	}
 	return nil
