@@ -834,7 +834,7 @@ $('tfilter').onclick = e => {
   render();
 };
 
-// the version goes in the sponsor bar title; retention decides which windows make sense
+// the version is shown on the page; retention decides which windows make sense
 fetch('/api/version').then(r => r.json()).then(d => {
   if (d.editable) $('editBtn').style.display = '';
   // Read-only instance: the list is readable, so it can be exported; import
