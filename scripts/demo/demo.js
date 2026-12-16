@@ -43,8 +43,11 @@
       dnsFail: { from: LOAD - 40 * 60, error: 'lookup nas.lan: no such host' } }, // could not be measured: amber LED, not loss
   ];
   const PACE = { fast: [15, 30], normal: [60, 20], slow: [300, 20] }; // interval s, packets per round
+  const GROUPS = { 1: 'Upstream', 2: 'DNS', 3: 'DNS', 4: 'LAN', 5: 'Cloud', 6: 'Cloud', 7: 'Services', 8: 'Branches', 9: 'LAN' };
   for (const t of TARGETS) {
     t.seed = strHash(t.name);
+    t.group = GROUPS[t.id];
+    t.uid = 'demo' + t.seed.toString(16);
     [t.interval, t.packets] = PACE[t.pace];
     t.addr = t.port ? `${t.host}:${t.port}` : t.host;
   }
@@ -114,17 +117,26 @@
   // An hourly bucket, rolled up from a sample of the hour's rounds (every 5 min).
   function bucket(tg, H) {
     const t0 = H * HOUR, all = [];
-    let sent = 0, recv = 0, bursts = 0, n = 0, measured = 0;
+    let sent = 0, recv = 0, bursts = 0, n = 0, measured = 0, maxLoss = 0, jit = 0, jn = 0;
     for (let t = t0; t < t0 + HOUR; t += 300) {
       const rd = round(tg, Math.floor(t / tg.interval) * tg.interval);
       n++;
       if (!rd.s) continue;
       measured++; sent += rd.s; recv += rd.r; if (rd.b) bursts++;
+      maxLoss = Math.max(maxLoss, (rd.s - rd.r) / rd.s * 100);
+      for (let i = 1; i < rd.ms.length; i++) { jit += Math.abs(rd.ms[i] - rd.ms[i - 1]); jn++; }
       all.push(...rd.ms);
     }
     const b = { t: t0, loss: sent ? r2((sent - recv) / sent * 100) : 0, n: Math.round(n * 300 / tg.interval) };
     if (bursts) b.bursts = Math.round(bursts * 300 / tg.interval);
-    if (all.length) { all.sort((a, b) => a - b); b.q = [all[0], quant(all, .5), quant(all, .9), quant(all, .99), all[all.length - 1]].map(r2); }
+    b.max_loss = r2(maxLoss);
+    if (all.length) {
+      all.sort((a, b) => a - b);
+      b.q = [all[0], quant(all, .5), quant(all, .9), quant(all, .99), all[all.length - 1]].map(r2);
+      b.fog = [.1, .25, .5, .75, .9].map(p => r2(quant(all, p)));
+      b.p95 = r2(quant(all, .95));
+      if (jn) b.jitter = r2(jit / jn);
+    }
     return measured ? b : null;
   }
   function series(tg, from, to) {
@@ -153,7 +165,7 @@
     const items = TARGETS.map(tg => {
       const h1 = rawRounds(tg, now - HOUR, now);
       const last = h1[h1.length - 1] || {};
-      const item = { id: tg.id, name: tg.name, type: tg.type, host: tg.host, port: tg.port || 0, addr: tg.addr,
+      const item = { id: tg.id, uid: tg.uid, name: tg.name, group: tg.group, type: tg.type, host: tg.host, port: tg.port || 0, addr: tg.addr,
         interval_sec: tg.interval, interval_set: 0, pace: tg.pace, down: !!last.s && last.r === 0,
         last_1h: stats(h1), last_24h: stats(rawRounds(tg, now - DAY, now).filter((_, i) => i % 4 === 0)) };
       if (tg.options) item.options = tg.options;
@@ -162,6 +174,46 @@
     });
     targetsCache = { minute, items };
     return items;
+  }
+  // GET /api/summary: status from the last rounds (as status.go), numbers over the window.
+  const RANK = { down: 0, loss: 1, jitter: 2, ok: 3, nodata: 4 };
+  function statusOf(rec) {
+    const m = rec.filter(r => r.s > 0);
+    if (!m.length) return 'nodata';
+    if (m[m.length - 1].r === 0) return 'down';
+    if (m.length >= 3 && m.slice(-3).every(r => r.r < r.s)) return 'loss';
+    if (m.length > 33) {
+      const p95 = r => { const s = r.ms.slice().sort((a, b) => a - b); return s.length ? quant(s, .95) : null; };
+      const hist = m.slice(0, -3).map(p95).filter(v => v != null).sort((a, b) => a - b);
+      const now = m.slice(-3).map(p95).filter(v => v != null).sort((a, b) => a - b);
+      if (hist.length >= 30 && now.length) {
+        const med = quant(hist, .5), cur = quant(now, .5);
+        const mad = quant(hist.map(v => Math.abs(v - med)).sort((a, b) => a - b), .5);
+        if (cur - med >= 1 && mad > 0 && 0.6745 * (cur - med) / mad >= 3.5) return 'jitter';
+      }
+    }
+    return 'ok';
+  }
+  function summary(winSec) {
+    const now = Math.floor(Date.now() / 1000), counts = {};
+    const items = TARGETS.map(tg => {
+      const recent = rawRounds(tg, now - 4 * HOUR, now);
+      const win = winSec <= 4 * HOUR ? recent.filter(r => r.t > now - winSec) : rawRounds(tg, now - winSec, now).filter((_, i) => i % 4 === 0);
+      const st = stats(win), pool = [];
+      let jit = 0, jn = 0;
+      for (const r of win) { pool.push(...r.ms); for (let i = 1; i < r.ms.length; i++) { jit += Math.abs(r.ms[i] - r.ms[i - 1]); jn++; } }
+      pool.sort((a, b) => a - b);
+      const status = statusOf(recent.slice(-60));
+      counts[status] = (counts[status] || 0) + 1;
+      const last = recent[recent.length - 1] || {};
+      const it = { id: tg.id, uid: tg.uid, name: tg.name, group: tg.group, type: tg.type, addr: tg.addr, status,
+        p50: st.rounds && pool.length ? st.p50 : null, p95: pool.length ? r2(quant(pool, .95)) : null,
+        jitter: jn ? r2(jit / jn) : null, loss_pct: st.rounds ? st.loss_pct : null, bursts: st.bursts, rounds: st.rounds, hours: [] };
+      if (last.e) it.probe_error = last.e;
+      return it;
+    });
+    items.sort((a, b) => RANK[a.status] - RANK[b.status] || a.name.localeCompare(b.name));
+    return { window: winSec, counts, targets: items };
   }
 
   // ---- the server's other answers -------------------------------------------
@@ -207,6 +259,11 @@
       case '/version': return json(200, { version: '', retention_days: RETENTION_DAYS, hot_days: HOT_DAYS, editable: true });
       case '/probe-types': return json(200, PROBE_TYPES);
       case '/targets': return json(200, targetList());
+      case '/summary': {
+        const m = /^(\d+)([mh])$/.exec(q.get('window') || '');
+        const sec = m ? +m[1] * (m[2] === 'h' ? HOUR : 60) : 4 * HOUR;
+        return json(200, summary(Math.min(DAY, Math.max(60, sec))));
+      }
       case '/targets/export': return json(200, exportFile());
       case '/series': {
         const tg = byName(q.get('target'));

@@ -4,1065 +4,1165 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>fogping — link quality oscilloscope</title>
+<title>FOGPING</title>
+<script>
+  // Theme before first paint, so a dark-theme user never sees a light flash.
+  (function () {
+    var t = localStorage.getItem('fp_theme');
+    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+  })();
+</script>
 <style>
-  /* Palettes are built around one mechanic: the chart colours each sample by how far
-     it sits from that round's median, walking --smoke-hot -> mid -> cool as deviation
-     grows, with opacity falling from .5 to .1 along the way. So the three smoke stops
-     are not one colour dimmed three times — they are a temperature ramp. The samples
-     hugging the median burn bright and warm, the outliers cool and fade, and the
-     median line rides on top in a hue borrowed from neither end of that ramp.
-     Bauhaus supplies the discipline (hue carries meaning, not decoration), Anderson
-     the ground (desaturated field, one saturated accent). Loss red is reserved and
-     appears nowhere except failure. */
-
-  /* Signal — cyan trace over a cloud that burns from white-gold to cold ember. */
+  /* Tokens: the FOGPING design system (tokens.css), copied as is. One accent
+     colour, --signal, is both the brand and the data colour; the state colours
+     only ever mean a state. */
+  :root, [data-theme="light"] {
+    --surface-0:#f5f6f7; --surface-1:#ffffff; --surface-2:#eceff1;
+    --line:#dde1e5; --grid:#e8ebee; --control-border:#848d96;
+    --ink:#1b1f23; --ink-muted:#5a636c;
+    --signal:#0b6e75; --signal-text:#0b6e75; --on-signal:#ffffff; --signal-soft:#d3e8e9;
+    --fog-outer:#0b6e7524; --fog-inner:#0b6e7552; --focus:#0b6e75;
+    --ok:#2e7a4e; --warn-text:#8a5300; --warn-bg:#fdf0d3; --crit-text:#b3261e; --crit-bg:#fce4e1;
+    --loss-1:#f6d98a; --loss-2:#c47414; --loss-3:#b8391f; --loss-4:#7d1616;
+    --down:#1b1f23; --shadow-popover:0 4px 12px rgba(16,24,32,0.14);
+  }
+  [data-theme="dark"] {
+    --surface-0:#0d1113; --surface-1:#151a1d; --surface-2:#1e252a;
+    --line:#2a3338; --grid:#20282c; --control-border:#66727a;
+    --ink:#e5eaed; --ink-muted:#97a3ab;
+    --signal:#3ec4bf; --signal-text:#5fd3cf; --on-signal:#0d1113; --signal-soft:#14393b;
+    --fog-outer:#3ec4bf26; --fog-inner:#3ec4bf55; --focus:#5fd3cf;
+    --ok:#4cc38a; --warn-text:#f0b44c; --warn-bg:#33270d; --crit-text:#ff8a7a; --crit-bg:#3b1613;
+    --loss-1:#5e5022; --loss-2:#94691f; --loss-3:#f26b3f; --loss-4:#ff9d8c;
+    --down:#e5eaed; --shadow-popover:0 4px 16px rgba(0,0,0,0.55);
+  }
   :root {
-    --bg:#14161a; --panel:#1c2027; --screen:#0d0f13; --line:#2b323c; --ctl:#676d76;
-    --phos:#22d3ee; --amber:#fbbf24; --alert:#fb3b53; --ink:#c0c6ce; --dim:#7e8a94;
-    --grid-axis:#333b47; --grid-split:#1c222a;
-    /* Compare (dashed) line. Dark themes reuse --dim (>=4.5:1 on --screen); the
-       light themes' --dim is only ~3.5:1, so each gets a darker grey of its own. */
-    --cmp:#78848f;
-    --smoke:rgba(251,191,36,.20); --lossbar:rgba(251,59,83,.7); --glow:5;
-    --smoke-hot:#b86e14; --smoke-mid:#8c3f0d; --smoke-cool:#452740;
-    --shadow:0 1px 2px rgba(0,0,0,.45); --shadow-lg:0 12px 32px rgba(0,0,0,.45);
-    --mono: ui-monospace,"SF Mono","Cascadia Mono",Consolas,"Noto Sans Mono",monospace;
-    /* Interface text gets the system UI face; numbers and axis labels stay monospace
-       so digits line up and keep the instrument feel. Mixing the two is what separates
-       a product from terminal output. */
-    --sans: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-    /* A real scale instead of everything crowded between 10 and 13px. */
-    --fs-micro:10px; --fs-small:11px; --fs-body:13px; --fs-lead:15px;
-    --fs-title:19px; --fs-metric:30px;
-  }
-
-  /* Daylight — ink on lab paper. Core burns terracotta, edges cool to slate. */
-  html[data-theme="daylight"] {
-    --bg:#f2efe6; --panel:#fbf9f3; --screen:#fffdf7; --line:#ddd6c4; --ctl:#878780;
-    --phos:#1d4ed8; --amber:#954407; --alert:#be123c; --ink:#3e4346; --dim:#6f6b5f;
-    --grid-axis:#cdc6b2; --grid-split:#e9e3d3; --cmp:#6b6656;
-    --smoke:rgba(180,83,9,.22); --lossbar:rgba(190,18,60,.6); --glow:0;
-    --smoke-hot:#e07a3a; --smoke-mid:#e8a878; --smoke-cool:#cfc8b8;
-    --shadow:0 1px 3px rgba(80,70,40,.12); --shadow-lg:0 12px 30px rgba(80,70,40,.16);
-  }
-
-  /* Arctic — near-black trace. Cloud runs from deep sea to pale frost. */
-  html[data-theme="arctic"] {
-    --bg:#eaeff4; --panel:#f7fafc; --screen:#fdfeff; --line:#d3dce5; --ctl:#7d8693;
-    --phos:#0f172a; --amber:#036093; --alert:#d02222; --ink:#3a4353; --dim:#5f6c79;
-    --grid-axis:#c2cdd8; --grid-split:#e2e9f0; --cmp:#5b6878;
-    --smoke:rgba(56,132,199,.22); --lossbar:rgba(220,38,38,.55); --glow:0;
-    --smoke-hot:#4a9fd4; --smoke-mid:#8dc0e0; --smoke-cool:#cfe0ec;
-    --shadow:0 1px 3px rgba(30,50,70,.10); --shadow-lg:0 12px 30px rgba(30,50,70,.14);
-  }
-
-  /* Budapest — Anderson's plum and rose. Core is deep raspberry, edges go powder. */
-  html[data-theme="budapest"] {
-    --bg:#f7ebe8; --panel:#fdf5f2; --screen:#fffaf8; --line:#e6cfc8; --ctl:#948280;
-    --phos:#5b2a4f; --amber:#8d492c; --alert:#c1362f; --ink:#4c3d41; --dim:#7f636a;
-    --grid-axis:#dcc0b8; --grid-split:#f0e0da; --cmp:#7d5f66;
-    --smoke:rgba(216,133,140,.26); --lossbar:rgba(193,54,47,.55); --glow:0;
-    --smoke-hot:#e0748c; --smoke-mid:#eaa8ae; --smoke-cool:#f0dbd2;
-    --shadow:0 1px 3px rgba(120,80,80,.12); --shadow-lg:0 12px 30px rgba(120,80,80,.16);
-  }
-
-  /* Amber CRT — a VT220 left on overnight. The cloud is pure phosphor decay:
-     white-hot core, amber body, dying green at the fringe, exactly how a long
-     persistence tube fades. The trace stays a cooler gold so it sits above it. */
-  html[data-theme="amber"] {
-    --bg:#12100a; --panel:#1c1810; --screen:#0a0806; --line:#38301c; --ctl:#71664a;
-    --phos:#ffd75e; --amber:#ffd98a; --alert:#ff5f2e; --ink:#cebd95; --dim:#958051;
-    --grid-axis:#443a20; --grid-split:#1e1a10; --cmp:#8f7b4e;
-    --smoke:rgba(255,176,0,.20); --lossbar:rgba(255,95,46,.65); --glow:7;
-    --smoke-hot:#a86a10; --smoke-mid:#7d4508; --smoke-cool:#2f4429;
-    --shadow:0 1px 2px rgba(0,0,0,.6); --shadow-lg:0 12px 32px rgba(0,0,0,.55);
+    --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
+    --radius-sm:2px; --radius-md:4px; --radius-lg:6px;
+    --row-height:28px; --nav-width:208px; --topbar-height:44px;
+    --font-sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Microsoft YaHei UI","Yu Gothic UI","Noto Sans CJK SC",sans-serif;
+    --font-mono:"Cascadia Mono",Consolas,"SF Mono",ui-monospace,Menlo,monospace;
   }
 
   * { box-sizing:border-box; margin:0; }
-  body { background:var(--bg); color:var(--ink); font-family:var(--sans);
-         font-size:var(--fs-body); line-height:1.5; padding:20px 24px;
-         -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
-  header { display:flex; align-items:baseline; gap:14px; margin-bottom:14px; flex-wrap:wrap; }
-  .mark { color:var(--phos); font-family:var(--mono); font-weight:700;
-          font-size:26px; letter-spacing:.03em; display:flex; align-items:center; gap:9px; }
-  .tag { color:var(--dim); font-size:var(--fs-small); font-weight:400; letter-spacing:.01em; }
-  .row { display:flex; gap:12px; align-items:flex-start; margin-bottom:14px; flex-wrap:wrap; }
-  .pills { display:flex; gap:8px; flex-wrap:wrap; }
-  .pill { font-family:var(--sans); font-size:var(--fs-body); font-weight:500;
-          background:var(--panel); color:var(--ink);
-          border:1px solid var(--line); border-radius:6px; padding:7px 14px; cursor:pointer;
-          display:flex; align-items:center; gap:8px; transition:border-color .12s, color .12s; }
-  .pill.on { border-color:var(--phos); color:var(--phos); font-weight:600; }
-  .led { width:8px; height:8px; border-radius:50%; background:var(--phos); box-shadow:0 0 6px var(--phos); }
-  .led.warn { background:#d9a400; box-shadow:0 0 6px #d9a400; }
-  .led.bad { background:var(--alert); box-shadow:0 0 6px var(--alert); }
-  /* Brand dot: alternates the two colours already used for host status (green =
-     healthy, red = down), so the same signal that reads "up/down" on a target row
-     reads "alive" at the letterhead — a small mnemonic, not a new colour language. */
-  .brand-led { width:11px; height:11px; border-radius:50%; flex:none;
-               animation: brand-blink 2.4s ease-in-out infinite; }
-  @keyframes brand-blink {
-    0%, 45%   { background:var(--phos); box-shadow:0 0 8px var(--phos); }
-    50%, 95%  { background:var(--alert); box-shadow:0 0 8px var(--alert); }
-    100%      { background:var(--phos); box-shadow:0 0 8px var(--phos); }
-  }
-  @media (prefers-reduced-motion: reduce) { .brand-led { animation:none; background:var(--phos); } }
-  .rng { display:flex; background:var(--panel); border:1px solid var(--line); border-radius:4px; overflow:hidden; }
-  .rng span { color:var(--dim); font-family:var(--sans); font-size:var(--fs-micro);
-              font-weight:600; padding:9px 10px 0 12px; letter-spacing:.14em; }
-  .rng button { font-family:var(--mono); font-size:var(--fs-small); background:none; border:0;
-                color:var(--dim); padding:8px 13px; cursor:pointer; transition:color .12s; }
-  .rng button:hover { color:var(--ink); }
-  .rng button.on { background:color-mix(in srgb, var(--amber) 15%, transparent);
-                   color:var(--amber); font-weight:700; }
-  /* Compare: one dropdown next to TIME/DIV, same panel style */
-  .rng select { font-family:var(--sans); font-size:var(--fs-small); background:none; border:0;
-                color:var(--ink); padding:7px 10px 7px 4px; cursor:pointer; }
-  .rng select:focus { outline:none; color:var(--phos); }
-  .rng select option { background:var(--panel); color:var(--ink); }
-  .rng select option:disabled { color:var(--dim); }
-  .scope { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:14px; }
-  .crt { position:relative; }
-  #chart { height:420px; background:var(--screen); border-radius:4px; }
-  html:not([data-theme]) .crt::after {
-    content:""; position:absolute; inset:0; border-radius:4px; pointer-events:none;
-    background:
-      repeating-linear-gradient(0deg, transparent 0 3px, rgba(0,0,0,.045) 3px 4px),
-      radial-gradient(120% 90% at 50% 42%, transparent 55%, rgba(0,0,0,.38) 100%);
-  }
-  .readouts { display:flex; gap:34px; margin-top:12px; flex-wrap:wrap; align-items:flex-end; }
-  .ro .v { font-family:var(--mono); font-size:var(--fs-metric); font-weight:600;
-           color:var(--phos); line-height:1.1; font-variant-numeric:tabular-nums; }
-  .ro .v.bad { color:var(--alert); }
-  .ro .l { font-family:var(--sans); font-size:var(--fs-micro); font-weight:600;
-           color:var(--dim); letter-spacing:.13em; margin-top:4px; text-transform:uppercase; }
-  .sp { flex:1; }
-  footer { margin-top:14px; color:var(--dim); font-size:var(--fs-small);
-           display:flex; gap:14px; flex-wrap:wrap; align-items:baseline; }
-  #conclusion { color:var(--ink); font-family:var(--mono); font-weight:600;
-                font-size:var(--fs-body); }
-  .legend { color:var(--dim); font-family:var(--sans); font-size:var(--fs-small); }
-  .site-foot { margin-top:16px; }
-  .foot-card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px;
-           box-shadow:var(--shadow); text-decoration:none; display:block; }
-  .foot-name { font-family:var(--sans); font-size:var(--fs-micro); font-weight:700;
-             letter-spacing:.16em; color:var(--dim); margin-bottom:7px; text-transform:uppercase; }
-  .foot-body { color:var(--ink); font-size:var(--fs-body); display:flex; gap:16px;
-             align-items:center; justify-content:space-between; flex-wrap:wrap; }
-  .foot-body a { color:var(--phos); text-decoration:none; font-weight:600; white-space:nowrap; }
-  .foot-body a:hover { text-decoration:underline; }
-  .foot-name #ver { color:var(--phos); font-family:var(--mono); letter-spacing:0; font-weight:600; }
-  /* Target editor — only rendered when the server runs with --edit. */
-  .tgt { margin-bottom:14px; }
-  .tgt table { width:100%; border-collapse:collapse; font-size:var(--fs-body); }
-  .tgt th { color:var(--dim); font-size:var(--fs-micro); font-weight:600; letter-spacing:.13em;
-            text-transform:uppercase; text-align:left; padding:0 10px 6px 0; }
-  .tgt td { padding:6px 10px 6px 0; border-top:1px solid var(--line); }
-  .tgt td.mono { font-family:var(--mono); font-size:var(--fs-small); }
-  .tgt td.act { text-align:right; white-space:nowrap; }
-  .tgt .lnk { background:none; border:0; color:var(--phos); cursor:pointer; font:inherit; padding:0 0 0 12px; }
-  .tgt .lnk.del { color:var(--alert); }
-  .tgt form { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }
-  .tgt input, .tgt select { font-family:var(--mono); font-size:var(--fs-small); color:var(--ink);
-            background:var(--screen); border:1px solid var(--ctl); border-radius:4px; padding:6px 8px; }
-  .tgt input:focus, .tgt select:focus { outline:none; border-color:var(--phos); }
-  #tgtErr { color:var(--alert); font-size:var(--fs-small); }
-  /* Export / import of the target list (netping-targets file). */
-  .ie { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px; }
-  .ie a.pill { text-decoration:none; }
-  .ie .hint { color:var(--dim); font-size:var(--fs-small); }
-  #ieMsg { font-size:var(--fs-small); color:var(--phos); }
-  #ieMsg.bad { color:var(--alert); }
-  .tgt.drop { outline:2px dashed var(--phos); outline-offset:4px; }
-  .ie-prev { margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:6px; }
-  .ie-prev .ttl { font-weight:600; margin-bottom:6px; }
-  .ie-prev .note { color:var(--amber); font-size:var(--fs-small); margin-bottom:8px; }
-  .ie-prev .sum { font-size:var(--fs-small); color:var(--dim); margin-bottom:6px; }
-  .ie-prev .sum b { color:var(--ink); }
-  .ie-prev .rows { max-height:280px; overflow:auto; margin-bottom:10px; }
-  .ie-prev td.st { font-family:var(--mono); font-size:var(--fs-small); white-space:nowrap; }
-  .ie-prev tr.add td.st { color:var(--phos); }
-  .ie-prev tr.skip td.st { color:var(--dim); }
-  .ie-prev tr.invalid td.st, .ie-prev tr.invalid td.why { color:var(--alert); }
-  .ie-prev td.why { color:var(--dim); font-size:var(--fs-small); }
-  .ie-prev .btns { display:flex; gap:8px; }
-  .ie-prev button:disabled { opacity:.5; cursor:default; }
-  /* Accessibility. --ctl is the border of a form control: --line is a hairline
-     between panels (decoration), but a text field is only recognisable by its edge,
-     which WCAG 1.4.11 wants at 3:1. Focus rings use the accent for the same reason. */
-  :focus-visible { outline:2px solid var(--phos); outline-offset:2px; }
-  .skip { position:absolute; left:12px; top:-60px; z-index:20; background:var(--panel); color:var(--phos);
-          border:2px solid var(--phos); border-radius:6px; padding:8px 14px; font-weight:600; text-decoration:none; }
-  .skip:focus { top:12px; }
+  html, body { background:var(--surface-0); color:var(--ink); }
+  body { font-family:var(--font-sans); font-size:13px; line-height:20px; -webkit-font-smoothing:antialiased; }
+  .mono { font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
+  a { color:var(--signal-text); }
+  :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
   .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden;
              clip:rect(0 0 0 0); white-space:nowrap; border:0; }
-  h1.mark { margin:0; }
-  #main:focus { outline:none; }
-  .rng { flex-wrap:wrap; max-width:100%; }
-  .rng.cmp, .rng.custom { border-color:var(--ctl); }
-  .rng.custom input { min-width:0; max-width:100%; }
-  .foot-body a, .tgt .lnk { display:inline-flex; align-items:center; min-height:24px; }
-  .foot-body > span { flex-wrap:wrap; max-width:100%; }
+  .skip { position:absolute; left:12px; top:-60px; z-index:50; background:var(--surface-1); color:var(--signal-text);
+          border:2px solid var(--signal); border-radius:var(--radius-md); padding:6px 12px; font-weight:600; text-decoration:none; }
+  .skip:focus { top:8px; }
+  [hidden] { display:none !important; }
+
+  /* Controls */
+  button, input, select { font:inherit; color:inherit; }
+  .btn { display:inline-flex; align-items:center; gap:var(--space-1); height:var(--row-height); padding:0 10px;
+         background:var(--surface-1); color:var(--ink); border:1px solid var(--control-border);
+         border-radius:var(--radius-md); cursor:pointer; white-space:nowrap; text-decoration:none; font-size:13px; }
+  .btn:hover { border-color:var(--signal); color:var(--signal-text); }
+  .btn.primary { background:var(--signal); border-color:var(--signal); color:var(--on-signal); }
+  .btn.danger { color:var(--crit-text); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .field { height:var(--row-height); padding:0 8px; background:var(--surface-1); border:1px solid var(--control-border);
+           border-radius:var(--radius-md); font-size:13px; }
+  .field:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 1px var(--focus); }
+  .seg { display:inline-flex; border:1px solid var(--control-border); border-radius:var(--radius-md); overflow:hidden; }
+  .seg button { border:0; background:var(--surface-1); padding:0 10px; height:26px; cursor:pointer;
+                font-family:var(--font-mono); font-size:12px; color:var(--ink-muted); }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button[aria-pressed="true"] { background:var(--signal); color:var(--on-signal); }
+
+  /* Top bar */
+  .topbar { position:sticky; top:0; z-index:30; height:var(--topbar-height); display:flex; align-items:center;
+            gap:var(--space-4); padding:0 var(--space-4); background:var(--surface-1); border-bottom:1px solid var(--line); }
+  .wordmark { font-size:16px; font-weight:700; letter-spacing:.04em; color:var(--ink); line-height:1; }
+  .probe { font-family:var(--font-mono); font-size:12px; color:var(--ink-muted); }
+  .search { width:min(320px, 32vw); margin-left:var(--space-4); }
+  .topbar .sp { flex:1; }
+  .run { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-muted); white-space:nowrap; }
+  .run i { width:8px; height:8px; border-radius:4px; background:var(--ok); }
+  .run.bad { color:var(--crit-text); }
+  .run.bad i { background:var(--crit-text); }
+
+  /* Shell: nav + main */
+  .shell { display:flex; min-height:calc(100vh - var(--topbar-height)); }
+  .side { width:var(--nav-width); flex:none; background:var(--surface-1); border-right:1px solid var(--line);
+          display:flex; flex-direction:column; position:sticky; top:var(--topbar-height);
+          height:calc(100vh - var(--topbar-height)); padding:var(--space-3) var(--space-2); }
+  .side a.nav { display:flex; align-items:center; gap:var(--space-2); height:32px; padding:0 var(--space-3);
+                border-radius:var(--radius-md); color:var(--ink); text-decoration:none; font-size:13px; }
+  .side a.nav:hover { background:var(--surface-2); }
+  .side a.nav[aria-current="page"] { background:var(--signal-soft); color:var(--signal-text); font-weight:600; }
+  .side .count { margin-left:auto; font-family:var(--font-mono); font-size:12px; padding:0 6px; border-radius:var(--radius-sm);
+                 background:var(--crit-bg); color:var(--crit-text); }
+  .side .foot { margin-top:auto; padding:var(--space-3); border-top:1px solid var(--line);
+                font-size:12px; color:var(--ink-muted); display:flex; flex-direction:column; gap:2px; }
+  .side .foot b { font-family:var(--font-mono); font-weight:500; color:var(--ink); }
+  .side .foot a { margin-top:var(--space-2); text-decoration:none; }
+  .side .foot a:hover { text-decoration:underline; }
+  main { flex:1; min-width:0; padding:var(--space-4) var(--space-6) var(--space-8); }
+  main:focus { outline:none; }
+
+  /* Page head: title, one-line summary; legend and time range once per page */
+  .head { display:flex; align-items:flex-end; gap:var(--space-4); flex-wrap:wrap; margin-bottom:var(--space-4); }
+  .head h1 { font-size:18px; line-height:24px; font-weight:600; }
+  .head .sum { color:var(--ink-muted); font-size:13px; }
+  .head .right { margin-left:auto; display:flex; align-items:center; gap:var(--space-4); flex-wrap:wrap; }
+  .legend { display:flex; gap:var(--space-3); font-size:12px; color:var(--ink-muted); align-items:center; flex-wrap:wrap; }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .legend i { display:inline-block; width:14px; height:10px; }
+  .legend .lo { background:var(--fog-outer); }
+  .legend .li { background:var(--fog-inner); }
+  .legend .lm { height:2px; background:var(--signal); }
+  .legend .ll { height:8px; background:linear-gradient(90deg, var(--loss-1) 0 25%, var(--loss-2) 25% 50%, var(--loss-3) 50% 75%, var(--loss-4) 75%); }
+
+  /* FogPanel */
+  .panels { display:flex; flex-direction:column; gap:var(--space-3); }
+  .fp-wrap { position:relative; }
+  .fp-wrap.open { z-index:10; }
+  .fp { position:relative; z-index:1; background:var(--surface-1); border:1px solid var(--line); border-radius:var(--radius-md);
+        padding:12px 16px 8px; display:flex; flex-direction:column; gap:8px; }
+  .fp-wrap.open .fp { border-color:transparent; }
+  /* The panel shows only the target's name, centred, and the chart: status,
+     address and numbers live in the hover card. */
+  .fp-head { text-align:center; }
+  .fp-head h2 { font-size:17px; line-height:24px; font-weight:600; }
+  .fp svg { display:block; width:100%; height:212px; }
+  .fp .note { height:212px; display:flex; align-items:center; justify-content:center; color:var(--ink-muted); font-size:12px; }
+  /* Hover card: sits behind the chart (z-index 0 under the panel's 1) and
+     reaches above and below it, over the neighbours, never into the flow. */
+  .fp-pop { position:absolute; z-index:0; left:-12px; right:-12px; background:var(--surface-1);
+            border:1px solid var(--signal); border-radius:var(--radius-lg); box-shadow:var(--shadow-popover);
+            display:flex; flex-direction:column; }
+  .fp-pop .top { display:flex; gap:var(--space-6); align-items:flex-start; padding:12px 16px; flex-wrap:wrap; }
+  .fp-pop .hole { flex:none; }
+  .fp-pop .bottom { display:flex; gap:var(--space-8); padding:12px 16px 14px; flex-wrap:wrap; }
+  .m { min-width:96px; }
+  .m .l { font-size:12px; line-height:16px; font-weight:500; color:var(--ink-muted); white-space:nowrap; }
+  .m .v { font-family:var(--font-mono); font-size:24px; line-height:28px; font-weight:500; }
+  .m .v.warn { color:var(--warn-text); }
+  .m .v.crit { color:var(--crit-text); }
+  .m .s { font-size:12px; line-height:16px; color:var(--ink-muted); white-space:nowrap; }
+  .fp-pop .acts { margin-left:auto; display:flex; gap:var(--space-2); align-self:center; }
+  .fp-pop h3 { font-size:14px; line-height:20px; font-weight:600; margin-bottom:var(--space-1); }
+  .fp-pop .ev { flex:2 1 420px; min-width:0; }
+  .fp-pop .cfg { flex:1 1 260px; }
+
+  /* Tables */
+  table.t { width:100%; border-collapse:collapse; font-size:13px; }
+  table.t th { text-align:left; font-size:12px; font-weight:500; color:var(--ink-muted); padding:0 12px 4px 0; white-space:nowrap; }
+  table.t td { padding:4px 12px 4px 0; border-top:1px solid var(--line); height:var(--row-height); vertical-align:middle; }
+  table.t td.mono { font-family:var(--font-mono); font-size:12px; }
+  table.t td.act { text-align:right; white-space:nowrap; }
+  table.t tr.click { cursor:pointer; }
+  table.t tr.click:hover td { background:var(--surface-2); }
+  dl.kv { display:grid; grid-template-columns:auto 1fr; gap:2px 12px; font-size:13px; }
+  dl.kv dt { color:var(--ink-muted); }
+  dl.kv dd { font-family:var(--font-mono); font-size:12px; overflow-wrap:anywhere; }
+
+  /* StatusBadge: told apart by text and shape; colour is the third cue. */
+  .b { display:inline-flex; align-items:center; gap:var(--space-1); font-size:12px; line-height:16px; font-weight:500;
+       padding:2px 6px; border-radius:var(--radius-sm); white-space:nowrap; }
+  .b.ok { padding-left:0; color:var(--ink-muted); font-weight:400; }
+  .b.ok::before { content:""; width:8px; height:8px; border-radius:4px; background:var(--ok); }
+  .b.jitter { background:var(--warn-bg); color:var(--warn-text); }
+  .b.loss { background:var(--crit-bg); color:var(--crit-text); }
+  .b.down { background:var(--down); color:var(--surface-1); }
+  .b.down::before { content:""; width:8px; height:8px; background:repeating-linear-gradient(45deg, var(--surface-1) 0 1.5px, var(--down) 1.5px 3px); }
+  .b.nodata { padding-left:0; color:var(--ink-muted); font-weight:400; }
+
+  /* The other pages */
+  .card { background:var(--surface-1); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-4); margin-bottom:var(--space-4); }
+  .card h2 { font-size:14px; line-height:20px; font-weight:600; margin-bottom:var(--space-3); }
+  .empty { color:var(--ink-muted); padding:var(--space-6) 0; text-align:center; }
+  .hint { color:var(--ink-muted); font-size:12px; }
+  .row { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; }
+  form.edit { display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center; margin-top:var(--space-3); }
+  form.edit label.chk { display:inline-flex; gap:6px; align-items:center; height:var(--row-height); }
+  .err { color:var(--crit-text); font-size:12px; }
+  .ok-msg { color:var(--signal-text); font-size:12px; }
+  .drop { outline:2px dashed var(--signal); outline-offset:4px; }
+  .ie-prev { margin-top:var(--space-3); padding:var(--space-3); border:1px solid var(--line); border-radius:var(--radius-md); }
+  .ie-prev .warn { color:var(--warn-text); font-size:12px; margin:4px 0 8px; }
+  .ie-prev .rows { max-height:280px; overflow:auto; margin:8px 0; }
+  .ie-prev tr.add td.st { color:var(--signal-text); }
+  .ie-prev tr.skip td.st { color:var(--ink-muted); }
+  .ie-prev tr.invalid td { color:var(--crit-text); }
+  .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
+
+  @media (max-width: 860px) {
+    .side { display:none; }
+    .search { width:40vw; margin-left:0; }
+    main { padding:var(--space-3); }
+  }
 </style>
 </head>
 <body>
-<a class="skip" href="#main">Skip to chart</a>
-<header>
-  <h1 class="mark">fogping <span class="brand-led" aria-hidden="true"></span></h1>
-  <div class="tag">One binary. One graph. One metric: Latency.</div>
-  <div style="margin-left:auto; display:flex; gap:8px">
-    <button class="pill" id="editBtn" title="add, edit or remove targets" style="display:none">✎ targets</button>
-    <a class="pill" id="exportPill" href="/api/targets/export" download style="display:none;text-decoration:none" title="Download the active targets as a JSON file">⇩ targets</a>
-    <button class="pill" id="themeBtn" title="switch theme">◐ <span id="themeName">dark</span></button>
-  </div>
+<a class="skip" href="#main" data-i18n="skip">Skip to content</a>
+<header class="topbar">
+  <span class="wordmark">FOGPING</span>
+  <span class="probe">fogping <span id="ver"></span></span>
+  <label class="sr-only" for="q" data-i18n="search">Search</label>
+  <input class="field search" id="q" type="search" autocomplete="off" data-i18n-ph="searchPh" placeholder="Search targets">
+  <span class="sp"></span>
+  <label class="sr-only" for="lang" data-i18n="language">Language</label>
+  <select class="field" id="lang">
+    <option value="zh">中文</option>
+    <option value="ja">日本語</option>
+    <option value="en">English</option>
+  </select>
+  <span class="run" id="run" role="status"><i aria-hidden="true"></i><span id="runText"></span></span>
 </header>
 
-<main id="main" tabindex="-1">
-<div class="row">
-  <div class="rng" id="tfilter" style="display:none">
-    <button data-t="all" class="on">All</button>
-  </div>
-  <div class="pills" id="pills"></div>
+<div class="shell">
+  <nav class="side" aria-label="Main">
+    <a class="nav" href="#/" data-route="dash" data-i18n="navDash">Dashboard</a>
+    <a class="nav" href="#/targets" data-route="targets" data-i18n="navTargets">Targets</a>
+    <a class="nav" href="#/anomalies" data-route="anom"><span data-i18n="navAnom">Anomalies</span><span class="count" id="anomCount" hidden></span></a>
+    <a class="nav" href="#/settings" data-route="settings" data-i18n="navSettings">Settings</a>
+    <div class="foot">
+      <span><span data-i18n="footTargets">Targets</span> <b id="fTargets">–</b></span>
+      <span><span data-i18n="footRetention">Kept</span> <b id="fRetention">–</b></span>
+      <a href="https://github.com/githubflyideas/fogping" target="_blank" rel="noopener">fogping on GitHub</a>
+    </div>
+  </nav>
+
+  <main id="main" tabindex="-1">
+    <!-- Dashboard: one column of fog charts, worst first, like SmokePing. -->
+    <section data-page="dash">
+      <div class="head">
+        <div>
+          <h1 data-i18n="navDash">Dashboard</h1>
+          <p class="sum" id="dashSum"></p>
+        </div>
+        <div class="right">
+          <div class="legend" aria-hidden="true">
+            <span><i class="lo"></i>p10–p90</span>
+            <span><i class="li"></i>p25–p75</span>
+            <span><i class="lm"></i><span data-i18n="lgMedian">median</span></span>
+            <span><i class="ll"></i><span data-i18n="lgLoss">loss</span></span>
+          </div>
+          <div class="seg" id="range" role="group" data-i18n-label="range" aria-label="Time range">
+            <button type="button" data-r="1h">1h</button><button type="button" data-r="6h">6h</button><button type="button" data-r="24h">24h</button><button type="button" data-r="7d">7d</button><button type="button" data-r="30d">30d</button>
+          </div>
+        </div>
+      </div>
+      <div class="panels" id="panels"></div>
+      <p class="empty" id="dashEmpty" hidden></p>
+    </section>
+
+    <!-- Anomalies: what is wrong now. Record only: nothing here sends a notice. -->
+    <section data-page="anom" hidden>
+      <div class="head"><div><h1 data-i18n="navAnom">Anomalies</h1><p class="sum" data-i18n="anomSum"></p></div></div>
+      <div class="card">
+        <table class="t">
+          <thead><tr><th data-i18n="colTarget">Target</th><th data-i18n="colStatus">Status</th><th data-i18n="colAddr">Address</th><th>p50</th><th>p95</th><th data-i18n="colLoss">Loss</th><th data-i18n="colBursts">Bursts</th></tr></thead>
+          <tbody id="anomRows"></tbody>
+        </table>
+        <p class="empty" id="anomEmpty" hidden data-i18n="anomNone"></p>
+      </div>
+    </section>
+
+    <!-- Targets: the list, and the editor when fogping runs with --edit. -->
+    <section data-page="targets" hidden>
+      <div class="head"><div><h1 data-i18n="navTargets">Targets</h1><p class="sum" id="tgtSum"></p></div>
+        <div class="right row">
+          <a class="btn" id="ieExport" href="/api/targets/export" download data-i18n="export">Export</a>
+          <button class="btn" id="ieImport" type="button" hidden data-i18n="import">Import…</button>
+          <input type="file" id="ieFile" accept=".json,application/json" hidden>
+        </div>
+      </div>
+      <div class="card" id="tgtCard">
+        <table class="t">
+          <thead><tr><th data-i18n="colName">Name</th><th data-i18n="colStatus">Status</th><th data-i18n="colType">Protocol</th><th data-i18n="colAddr">Address</th><th data-i18n="colGroup">Group</th><th data-i18n="colInterval">Interval</th><th></th></tr></thead>
+          <tbody id="tgtRows"></tbody>
+        </table>
+        <p class="hint" id="roHint" hidden data-i18n="readOnly"></p>
+        <form class="edit" id="tgtForm" autocomplete="off" hidden>
+          <label class="sr-only" for="fType" data-i18n="colType">Protocol</label>
+          <select class="field" id="fType"></select>
+          <label class="sr-only" for="fHost" data-i18n="phHost">Host or IP</label>
+          <input class="field mono" id="fHost" data-i18n-ph="phHost" placeholder="host or IP" size="22" required>
+          <label class="sr-only" for="fPort" data-i18n="phPort">Port</label>
+          <input class="field mono" id="fPort" type="number" min="1" max="65535" data-i18n-ph="phPort" placeholder="port" style="width:84px" hidden>
+          <label class="sr-only" for="fName" data-i18n="phName">Name (optional)</label>
+          <input class="field" id="fName" data-i18n-ph="phName" placeholder="name (optional)" size="18" maxlength="64">
+          <label class="sr-only" for="fGroup" data-i18n="phGroup">Group (optional)</label>
+          <input class="field" id="fGroup" data-i18n-ph="phGroup" placeholder="group (optional)" size="14" maxlength="64">
+          <label class="sr-only" for="fPace" data-i18n="phPace">Pace</label>
+          <select class="field" id="fPace"><option value="normal">normal · 60 s</option><option value="fast">fast · 15 s</option><option value="slow">slow · 300 s</option></select>
+          <label class="sr-only" for="fIv" data-i18n="phIv">Interval in seconds (overrides pace)</label>
+          <input class="field mono" id="fIv" type="number" min="1" max="86400" data-i18n-ph="phIvShort" placeholder="interval (s)" style="width:112px">
+          <span id="fOpts" class="row"></span>
+          <button class="btn primary" id="fSave" type="submit" data-i18n="add">Add</button>
+          <button class="btn" id="fCancel" type="button" hidden data-i18n="cancel">Cancel</button>
+          <span class="err" id="tgtErr" role="alert"></span>
+        </form>
+        <p class="hint" id="dropHint" hidden data-i18n="dropHint"></p>
+        <span class="ok-msg" id="ieMsg" role="status"></span>
+        <div class="ie-prev" id="iePreview" hidden>
+          <div><b id="ieTitle"></b></div>
+          <p class="warn" data-i18n="ieWarn"></p>
+          <div class="hint" id="ieSum"></div>
+          <div class="rows"><table class="t"><tbody id="ieRows"></tbody></table></div>
+          <div class="row">
+            <button class="btn primary" id="ieGo" type="button"></button>
+            <button class="btn" id="ieCancel" type="button" data-i18n="cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings: this browser's view, and what the server runs with. -->
+    <section data-page="settings" hidden>
+      <div class="head"><div><h1 data-i18n="navSettings">Settings</h1></div></div>
+      <div class="card">
+        <h2 data-i18n="setView">This browser</h2>
+        <div class="set">
+          <span data-i18n="setTheme">Theme</span>
+          <div class="seg" id="themeSeg" role="group" data-i18n-label="setTheme" aria-label="Theme">
+            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button>
+          </div>
+          <label for="lang2" data-i18n="language">Language</label>
+          <select class="field" id="lang2" style="width:160px">
+            <option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option>
+          </select>
+        </div>
+      </div>
+      <div class="card">
+        <h2 data-i18n="setServer">This fogping</h2>
+        <dl class="kv" id="srvInfo"></dl>
+        <p class="hint" style="margin-top:12px" data-i18n="recordOnly"></p>
+      </div>
+    </section>
+  </main>
 </div>
 
-<section class="scope tgt" id="tgtPanel" style="display:none" aria-labelledby="tgtTitle">
-  <h2 class="sr-only" id="tgtTitle">Targets</h2>
-  <table>
-    <thead><tr><th>Name</th><th>Type</th><th>Address</th><th>Pace</th><th>Interval</th><th></th></tr></thead>
-    <tbody id="tgtRows"></tbody>
-  </table>
-  <form id="tgtForm" autocomplete="off">
-    <label class="sr-only" for="fType">Type</label>
-    <select id="fType"></select>
-    <label class="sr-only" for="fHost">Host or IP</label>
-    <input id="fHost" placeholder="host or IP" size="22" required>
-    <label class="sr-only" for="fPort">Port</label>
-    <input id="fPort" type="number" min="1" max="65535" placeholder="port" style="width:84px; display:none">
-    <label class="sr-only" for="fName">Name (optional)</label>
-    <input id="fName" placeholder="name (optional)" size="18" maxlength="64">
-    <label class="sr-only" for="fPace">Pace</label>
-    <select id="fPace"><option value="normal">normal · 60s</option><option value="fast">fast · 15s</option><option value="slow">slow · 300s</option></select>
-    <label class="sr-only" for="fIv">Interval in seconds (overrides pace)</label>
-    <input id="fIv" type="number" min="1" max="86400" placeholder="interval (s)" style="width:112px" title="overrides pace">
-    <span id="fOpts"></span>
-    <button class="pill" id="fSave" type="submit">+ add</button>
-    <button class="pill" id="fCancel" type="button" style="display:none">cancel</button>
-    <span id="tgtErr" role="alert"></span>
-  </form>
-  <div class="ie">
-    <a class="pill" id="ieExport" href="/api/targets/export" download title="Download the active targets as a JSON file">⇩ export</a>
-    <button class="pill" id="ieImport" type="button" title="Add targets from a JSON file — you see a preview first">⇧ import…</button>
-    <input type="file" id="ieFile" accept=".json,application/json" hidden>
-    <span class="hint">or drop a .json file on this panel</span>
-    <span id="ieMsg" role="status"></span>
-  </div>
-  <div class="ie-prev" id="iePreview" style="display:none">
-    <div class="ttl" id="ieTitle"></div>
-    <div class="note">⚠ Importing makes this host probe every address listed below. Only import files you trust.</div>
-    <div class="sum" id="ieSum"></div>
-    <div class="rows"><table><tbody id="ieRows"></tbody></table></div>
-    <div class="btns">
-      <button class="pill" id="ieGo" type="button">Import</button>
-      <button class="pill" id="ieCancel" type="button">cancel</button>
-    </div>
-  </div>
-</section>
-
-<section class="scope" aria-labelledby="chartTitle">
-  <h2 class="sr-only" id="chartTitle">Latency and packet loss</h2>
-  <div class="crt"><div id="chart" role="img" aria-label="Latency and packet-loss chart" aria-describedby="chartSum"></div></div>
-  <div class="sr-only" id="chartText">
-    <p id="chartSum"></p>
-    <table><caption>Chart data, oldest first</caption>
-      <thead><tr><th scope="col">Time</th><th scope="col">Median RTT (ms)</th><th scope="col">Worst loss (%)</th><th scope="col">Bursts</th></tr></thead>
-      <tbody id="chartRows"></tbody></table>
-  </div>
-  <div class="readouts">
-    <div class="ro"><div class="v" id="p50">–</div><div class="l">P50 MS</div></div>
-    <div class="ro"><div class="v" id="p90">–</div><div class="l">P90 MS</div></div>
-    <div class="ro"><div class="v" id="p99">–</div><div class="l">P99 MS</div></div>
-    <div class="ro"><div class="v" id="loss">–</div><div class="l">LOSS %</div></div>
-    <div class="ro"><div class="v" id="bursts">–</div><div class="l">BURSTS · WINDOW</div></div>
-    <div class="sp"></div>
-    <div class="rng">
-      <button id="selReset" style="display:none;color:var(--amber)">✕ selection</button><span>TIME/DIV</span>
-      <button data-m="60">1h</button>
-      <button data-m="240" class="on">4h</button>
-      <button data-m="480">8h</button>
-      <button data-m="1440">1d</button>
-      <button data-m="4320">3d</button>
-      <button data-m="7200">5d</button>
-      <button data-m="10080">7d</button>
-      <button data-m="20160">14d</button>
-      <button data-m="43200">30d</button>
-      <button data-m="86400">60d</button>
-      <button data-m="129600">90d</button>
-      <button data-m="133920">93d</button>
-    </div>
-    <div class="rng cmp" title="Overlay the median of an earlier period as a dashed line. Periods older than the retention window are unavailable.">
-      <span>COMPARE</span>
-      <select id="cmpMode" aria-label="compare">
-        <option value="off">Off</option>
-        <option value="prev">Previous period</option>
-        <option value="day">Yesterday, same time</option>
-        <option value="week">Last week, same time</option>
-      </select>
-    </div>
-    <div class="rng custom">
-      <label class="sr-only" for="customFrom">From</label>
-      <input type="datetime-local" id="customFrom" step="60">
-      <span class="sep" aria-hidden="true">→</span>
-      <label class="sr-only" for="customTo">To</label>
-      <input type="datetime-local" id="customTo" step="60">
-      <button id="customGo">Go</button>
-    </div>
-  </div>
-</section>
-</main>
-
-<footer>
-  <span id="conclusion"></span>
-  <span class="legend" id="legend">Line = per-round median · Smoke = all samples · Red bars = loss% · ◆ = burst</span>
-</footer>
-
-<div class="site-foot">
-  <div class="foot-card">
-    <div class="foot-body">
-      <span class="foot-name" style="margin:0">fogping <span id="ver"></span></span>
-      <span style="display:flex; gap:16px; align-items:center;">
-        <a href="https://github.com/githubflyideas/fogping" target="_blank" rel="noopener">fogping on GitHub</a>
-      </span>
-    </div>
-  </div>
-</div>
-
-<script src="/static/echarts.min.js"></script>
 <script>
+'use strict';
 const $ = id => document.getElementById(id);
-const cssv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const THEMES = ['dark', 'daylight', 'arctic', 'budapest', 'amber'];
-let theme = localStorage.getItem('pp_theme') || 'dark';
-if (!THEMES.includes(theme)) theme = 'dark';
-function applyTheme() {
-  if (theme === 'dark') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
-  const el = $('themeName'); if (el) el.textContent = theme;
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// ---- words -----------------------------------------------------------------
+// Short sentences, no exclamation marks. "Anomaly", never "alert": fogping
+// records, it does not notify.
+const DICT = {
+  zh: {
+    skip: '跳到内容', search: '搜索', searchPh: '搜索目标、地址、分组', language: '界面语言',
+    run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navAnom: '异常', navSettings: '设置',
+    footTargets: '目标', footRetention: '保留', days: '{0} 天', range: '时间范围', lgMedian: '中位数', lgLoss: '丢包',
+    dashSum: '{0} 个目标 · 过去 {1} · 更新于 {2}', dashSumAnom: '{0} 个目标，{3} 个异常 · 过去 {1} · 更新于 {2}',
+    noTargets: '还没有目标。', noTargetsEdit: '还没有目标，去「目标」页添加。', noMatch: '没有匹配「{0}」的目标。',
+    st_ok: '正常', st_jitter: '抖动', st_loss: '丢包', st_down: '不可达', st_nodata: '无数据', probeErr: '无法探测',
+    loading: '读取中', noData: '这段时间没有数据', unreachable: '无回复 · 不可达', fetchFail: '读取失败：{0}',
+    chartLabel: '{0} 过去 {1} 延迟分布',
+    mP50: 'p50 · 最近 5 分钟', mP95: 'p95', mJitter: '抖动', mLoss: '丢包', mAvail: '可用率 · 30 天',
+    sWin: '本时段 {0}', sBase: '基线 {0} · 30 天', sJitter: '相邻回复平均差', sBursts: '{0} 次突发', sAvail: '按送达的包计',
+    edit: '编辑', events: '异常事件', config: '探测配置', noEvents: '这段时间没有异常。',
+    colStart: '开始', colStatus: '状态', colWhat: '现象', colDur: '持续', ongoing: '进行中',
+    evLoss: '连续 {0} 个周期丢包，最高 {1}%', evLossNow: '连续 {0} 个周期丢包，最高 {1}%，当前 {2}%',
+    evDown: '连续 {0} 个周期无回复', evJitter: 'p50 {0}，超出基线 {1}σ',
+    cAddr: '地址', cProto: '协议', cProbe: '探测', cGroup: '分组', cRule: '异常规则',
+    probeEvery: '每 {0} s · {1}', rule: '最近一轮无回复 = 不可达；连续 3 轮丢包 = 丢包；p95 或抖动超出 4 小时基线 3.5σ = 抖动',
+    anomSum: '当前处于异常状态的目标。FOGPING 只记录、不报警。', anomNone: '现在所有目标都正常。',
+    colTarget: '目标', colAddr: '地址', colLoss: '丢包', colBursts: '突发', colName: '名称', colType: '协议', colGroup: '分组', colInterval: '间隔',
+    tgtSum: '{0} 个目标', export: '导出', import: '导入…', readOnly: '只读：以 --edit 启动 fogping 后才能增删改目标。',
+    phHost: '主机或 IP', phPort: '端口', phName: '名称（可选）', phGroup: '分组（可选）', phPace: '节奏', phIv: '间隔秒数（优先于节奏）', phIvShort: '间隔 (s)',
+    optional: '（可选）', add: '添加', save: '保存', cancel: '取消', del: '删除', fromPace: '（节奏）',
+    confirmDel: '停止探测「{0}」？\n历史数据会保留，用同名重新添加后会接上。',
+    dropHint: '也可以把 .json 文件拖到这张卡片上导入。',
+    ieWarn: '导入后本机会探测下面列出的每个地址。只导入你信任的文件。', ieAdd: '{0} 个新增', ieSkip: '{0} 个跳过', ieInvalid: '{0} 个无效',
+    ieStAdd: '+ 新增', ieStSkip: '跳过', ieStInvalid: '✕ 无效', ieRestore: '会接上同名已删除目标的历史', ieExists: '已有同名目标', ieDupe: '文件里前面已有同名',
+    ieConfirm: '导入 {0} 个目标', ieNothing: '没有可导入的', ieTooBig: '文件超过 1 MB。', ieFailed: '导入失败：', ieDone: '已导入 {0} 个目标。',
+    setView: '本浏览器', setTheme: '主题', themeLight: '浅色', themeDark: '深色', setServer: '这台 fogping',
+    sVersion: '版本', sRetention: '数据保留', sRaw: '原始样本保留', sEditable: '可编辑目标', yes: '是', no: '否（只读）',
+    recordOnly: 'FOGPING 只在界面和日志里记录异常，不发通知。需要报警时由 Zabbix 拉取数据去做。',
+  },
+  ja: {
+    skip: '本文へ移動', search: '検索', searchPh: 'ターゲット・アドレス・グループを検索', language: '表示言語',
+    run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navAnom: '異常', navSettings: '設定',
+    footTargets: 'ターゲット', footRetention: '保存', days: '{0} 日', range: '期間', lgMedian: '中央値', lgLoss: 'ロス',
+    dashSum: '{0} ターゲット · 直近 {1} · {2} 更新', dashSumAnom: '{0} ターゲット、異常 {3} · 直近 {1} · {2} 更新',
+    noTargets: 'ターゲットはまだありません。', noTargetsEdit: 'ターゲットはまだありません。「ターゲット」で追加できます。', noMatch: '「{0}」に一致するターゲットはありません。',
+    st_ok: '正常', st_jitter: '揺らぎ', st_loss: 'ロス', st_down: '到達不能', st_nodata: 'データなし', probeErr: '計測できません',
+    loading: '読み込み中', noData: 'この期間のデータはありません', unreachable: '応答なし · 到達不能', fetchFail: '読み込みに失敗しました：{0}',
+    chartLabel: '{0} 直近 {1} の遅延分布',
+    mP50: 'p50 · 直近 5 分', mP95: 'p95', mJitter: '揺らぎ', mLoss: 'ロス', mAvail: '可用率 · 30 日',
+    sWin: 'この期間 {0}', sBase: 'ベースライン {0} · 30 日', sJitter: '隣り合う応答の平均差', sBursts: 'バースト {0} 回', sAvail: '届いたパケットで計算',
+    edit: '編集', events: '異常イベント', config: '計測設定', noEvents: 'この期間に異常はありません。',
+    colStart: '開始', colStatus: '状態', colWhat: '内容', colDur: '継続', ongoing: '継続中',
+    evLoss: '{0} 周期連続でロス、最大 {1}%', evLossNow: '{0} 周期連続でロス、最大 {1}%、現在 {2}%',
+    evDown: '{0} 周期連続で応答なし', evJitter: 'p50 {0}、ベースラインより {1}σ 高い',
+    cAddr: 'アドレス', cProto: 'プロトコル', cProbe: '計測', cGroup: 'グループ', cRule: '異常の条件',
+    probeEvery: '{0} 秒ごと · {1}', rule: '最新の周期に応答なし = 到達不能、3 周期連続ロス = ロス、p95 か揺らぎが 4 時間のベースラインより 3.5σ 高い = 揺らぎ',
+    anomSum: '現在異常の状態にあるターゲットです。FOGPING は記録だけで、通知はしません。', anomNone: '現在すべてのターゲットが正常です。',
+    colTarget: 'ターゲット', colAddr: 'アドレス', colLoss: 'ロス', colBursts: 'バースト', colName: '名前', colType: 'プロトコル', colGroup: 'グループ', colInterval: '間隔',
+    tgtSum: '{0} ターゲット', export: 'エクスポート', import: 'インポート…', readOnly: '読み取り専用です。ターゲットの変更は fogping を --edit で起動すると使えます。',
+    phHost: 'ホストまたは IP', phPort: 'ポート', phName: '名前（任意）', phGroup: 'グループ（任意）', phPace: 'ペース', phIv: '間隔の秒数（ペースより優先）', phIvShort: '間隔 (s)',
+    optional: '（任意）', add: '追加', save: '保存', cancel: 'キャンセル', del: '削除', fromPace: '（ペース）',
+    confirmDel: '「{0}」の計測を止めますか？\n履歴は残り、同じ名前で追加し直すと続きから表示されます。',
+    dropHint: '.json ファイルをこのカードにドロップしてもインポートできます。',
+    ieWarn: 'インポートすると、このホストが下の各アドレスを計測します。信頼できるファイルだけをインポートしてください。', ieAdd: '追加 {0}', ieSkip: 'スキップ {0}', ieInvalid: '無効 {0}',
+    ieStAdd: '+ 追加', ieStSkip: 'スキップ', ieStInvalid: '✕ 無効', ieRestore: '削除済みの同名ターゲットの履歴を引き継ぎます', ieExists: '同じ名前のターゲットがあります', ieDupe: 'ファイル内の前の行と同じ名前です',
+    ieConfirm: '{0} ターゲットをインポート', ieNothing: 'インポートするものはありません', ieTooBig: 'ファイルが 1 MB を超えています。', ieFailed: 'インポートに失敗しました：', ieDone: '{0} ターゲットをインポートしました。',
+    setView: 'このブラウザ', setTheme: 'テーマ', themeLight: 'ライト', themeDark: 'ダーク', setServer: 'この fogping',
+    sVersion: 'バージョン', sRetention: 'データ保存期間', sRaw: '生サンプル保存期間', sEditable: 'ターゲット編集', yes: '可', no: '不可（読み取り専用）',
+    recordOnly: 'FOGPING は異常を画面とログに記録するだけで、通知はしません。アラートが必要なときは Zabbix がデータを取得して行います。',
+  },
+  en: {
+    skip: 'Skip to content', search: 'Search', searchPh: 'Search targets, addresses, groups', language: 'Language',
+    run: 'Probing', runBad: 'Connection lost', navDash: 'Dashboard', navTargets: 'Targets', navAnom: 'Anomalies', navSettings: 'Settings',
+    footTargets: 'Targets', footRetention: 'Kept', days: '{0} days', range: 'Time range', lgMedian: 'median', lgLoss: 'loss',
+    dashSum: '{0} targets · last {1} · updated {2}', dashSumAnom: '{0} targets, {3} anomalous · last {1} · updated {2}',
+    noTargets: 'No targets yet.', noTargetsEdit: 'No targets yet. Add one on the Targets page.', noMatch: 'No target matches "{0}".',
+    st_ok: 'OK', st_jitter: 'Jitter', st_loss: 'Loss', st_down: 'Down', st_nodata: 'No data', probeErr: 'Cannot probe',
+    loading: 'Loading', noData: 'No data in this period', unreachable: 'No reply · unreachable', fetchFail: 'Could not load: {0}',
+    chartLabel: '{0}, latency distribution over the last {1}',
+    mP50: 'p50 · last 5 min', mP95: 'p95', mJitter: 'Jitter', mLoss: 'Loss', mAvail: 'Availability · 30 d',
+    sWin: 'this period {0}', sBase: 'baseline {0} · 30 d', sJitter: 'mean gap between replies', sBursts: '{0} bursts', sAvail: 'by packets delivered',
+    edit: 'Edit', events: 'Anomalies', config: 'Probe settings', noEvents: 'No anomalies in this period.',
+    colStart: 'Start', colStatus: 'Status', colWhat: 'What', colDur: 'Duration', ongoing: 'ongoing',
+    evLoss: 'loss in {0} rounds in a row, worst {1}%', evLossNow: 'loss in {0} rounds in a row, worst {1}%, now {2}%',
+    evDown: 'no reply in {0} rounds in a row', evJitter: 'p50 {0}, {1}σ above baseline',
+    cAddr: 'Address', cProto: 'Protocol', cProbe: 'Probe', cGroup: 'Group', cRule: 'Anomaly rules',
+    probeEvery: 'every {0} s · {1}', rule: 'latest round got no reply = down; loss in 3 rounds in a row = loss; p95 or jitter 3.5σ above the last 4 hours = jitter',
+    anomSum: 'Targets in an anomalous state now. FOGPING records, it does not notify.', anomNone: 'Every target is OK right now.',
+    colTarget: 'Target', colAddr: 'Address', colLoss: 'Loss', colBursts: 'Bursts', colName: 'Name', colType: 'Protocol', colGroup: 'Group', colInterval: 'Interval',
+    tgtSum: '{0} targets', export: 'Export', import: 'Import…', readOnly: 'Read-only: start fogping with --edit to add, change or remove targets.',
+    phHost: 'host or IP', phPort: 'port', phName: 'name (optional)', phGroup: 'group (optional)', phPace: 'Pace', phIv: 'Interval in seconds (overrides pace)', phIvShort: 'interval (s)',
+    optional: ' (optional)', add: 'Add', save: 'Save', cancel: 'Cancel', del: 'Delete', fromPace: ' (pace)',
+    confirmDel: 'Stop probing "{0}"?\nIts history is kept, and comes back if you add the same name again.',
+    dropHint: 'You can also drop a .json file on this card to import it.',
+    ieWarn: 'Importing makes this host probe every address listed below. Only import files you trust.', ieAdd: '{0} to add', ieSkip: '{0} skipped', ieInvalid: '{0} invalid',
+    ieStAdd: '+ add', ieStSkip: 'skip', ieStInvalid: '✕ invalid', ieRestore: 'restores the history of a deleted target with this name', ieExists: 'a target with this name already exists', ieDupe: 'same name earlier in this file',
+    ieConfirm: 'Import {0} targets', ieNothing: 'Nothing to import', ieTooBig: 'The file is larger than 1 MB.', ieFailed: 'Import failed:', ieDone: 'Imported {0} targets.',
+    setView: 'This browser', setTheme: 'Theme', themeLight: 'Light', themeDark: 'Dark', setServer: 'This fogping',
+    sVersion: 'Version', sRetention: 'Data kept', sRaw: 'Raw samples kept', sEditable: 'Targets editable', yes: 'yes', no: 'no (read-only)',
+    recordOnly: 'FOGPING records anomalies in the interface and its log; it sends no notices. For alerting, Zabbix pulls the data.',
+  },
+};
+const LANGS = ['zh', 'ja', 'en'];
+let lang = localStorage.getItem('fp_lang');
+if (!LANGS.includes(lang)) {
+  const n = (navigator.language || 'en').toLowerCase();
+  lang = n.startsWith('zh') ? 'zh' : n.startsWith('ja') ? 'ja' : 'en';
 }
-applyTheme();
-let targets = [], current = null, minutes = 240, typeFilter = 'all';
+const T = (k, ...a) => String((DICT[lang] && DICT[lang][k]) ?? DICT.en[k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? '');
+function applyWords() {
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = T(e.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(e => { e.placeholder = T(e.dataset.i18nPh); });
+  document.querySelectorAll('[data-i18n-label]').forEach(e => { e.setAttribute('aria-label', T(e.dataset.i18nLabel)); });
+  $('lang').value = lang; $('lang2').value = lang;
+}
 
-// Deep link: /#t=NAME&m=1440 — send "this link, this window" to a colleague
-const hp = new URLSearchParams(location.hash.slice(1));
-if (hp.get('m') && [60,360,720,1440].includes(+hp.get('m'))) minutes = +hp.get('m');
-if (hp.get('t')) current = hp.get('t');
-document.querySelectorAll('.rng button[data-m]').forEach(b => b.classList.toggle('on', +b.dataset.m === minutes));
+// ---- numbers -----------------------------------------------------------------
+// Monospace, fixed decimals, the unit after a space.
+const isNum = v => typeof v === 'number' && isFinite(v);
+const fmtMs = v => !isNum(v) ? '–' : (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' ms';
+const fmtPct = v => !isNum(v) ? '–' : v.toFixed(v > 0 && v < 0.1 ? 2 : 1) + '%';
+const pad = n => String(n).padStart(2, '0');
+const hhmm = s => { const d = new Date(s * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const mmdd = s => { const d = new Date(s * 1000); return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' min';
+  if (sec < 86400) return `${Math.floor(sec / 3600)} h ${pad(Math.round(sec % 3600 / 60))} min`;
+  return `${Math.floor(sec / 86400)} d ${Math.round(sec % 86400 / 3600)} h`;
+}
+// Linear-interpolated quantile of a sorted array.
+function quant(srt, p) {
+  if (!srt.length) return undefined;
+  const i = (srt.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
+  return srt[lo] + (srt[hi] - srt[lo]) * (i - lo);
+}
+// Weighted median of [value, weight] pairs.
+function wmed(arr) {
+  arr = arr.filter(x => isNum(x[0]) && x[1] > 0).sort((a, b) => a[0] - b[0]);
+  if (!arr.length) return undefined;
+  const half = arr.reduce((s, x) => s + x[1], 0) / 2;
+  let acc = 0;
+  for (const [v, w] of arr) { acc += w; if (acc >= half) return v; }
+  return arr[arr.length - 1][0];
+}
 
-const chart = echarts.init($('chart'));
+// ---- server ------------------------------------------------------------------
+async function getJSON(url) {
+  const res = await fetch(url);
+  if (res.status === 401) { location.href = '/login'; throw new Error('sign in'); }
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  return d;
+}
+async function sendJSON(method, url, body) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
+    body: body == null ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  return d;
+}
 
-
-
-// The probe types come from the server, so a new prober needs no change here.
+// ---- state -------------------------------------------------------------------
+const RANGES = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '30d': 2592000 };
+let range = localStorage.getItem('fp_range');
+if (!RANGES[range]) range = '6h';
+let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
+let cfgs = [];            // GET /api/targets: interval, pace, options per target
+let info = {};            // GET /api/version
 let probeTypes = [];
-function typeInfo(type) {
-  return probeTypes.find(p => p.type === type) || { type, label: String(type).toUpperCase(), uses_port: false };
-}
-async function loadProbeTypes() {
-  try { probeTypes = await (await fetch('/api/probe-types')).json() || []; } catch (e) { probeTypes = []; }
-  const tf = $('tfilter');
-  tf.querySelectorAll('button:not([data-t="all"])').forEach(b => b.remove());
-  const sel = $('fType'); sel.innerHTML = '';
-  probeTypes.forEach(p => {
-    const b = document.createElement('button'); b.dataset.t = p.type; b.textContent = p.label; tf.append(b);
-    const o = document.createElement('option'); o.value = p.type; o.textContent = p.label; sel.append(o);
-  });
-}
+const series = new Map(); // `${name}|${range}` -> { at, model } or { at, error }
+const detail = new Map(); // name -> { at, p50recent, base95, avail }
+let query = '';
 
-async function loadTargets() {
-  if (!probeTypes.length) await loadProbeTypes();
-  targets = await (await fetch('/api/targets')).json() || [];
-  const kinds = new Set(targets.map(t => t.type));
-  $('tfilter').style.display = kinds.size > 1 ? '' : 'none';
-  drawTargetTable();
-  const visible = targets.filter(t => typeFilter === 'all' || t.type === typeFilter);
-  const pills = $('pills'); pills.innerHTML = '';
-  visible.forEach(t => {
-    const b = document.createElement('button');
-    b.className = 'pill' + (t.name === current ? ' on' : '');
-    const led = document.createElement('span');
-    led.className = 'led' + (t.down ? ' bad' : t.probe_error ? ' warn' : '');
-    if (t.probe_error) b.title = t.probe_error; // could not measure: not the target's fault, not loss
-    b.append(led, document.createTextNode(t.name)); // names are user-editable: never innerHTML
-    b.onclick = () => { current = t.name; render(); };
-    pills.appendChild(b);
-  });
-  if ((!current || !visible.some(t => t.name === current)) && visible.length) current = visible[0].name;
-}
+const cfgOf = name => cfgs.find(c => c.name === name);
+const typeInfo = type => probeTypes.find(p => p.type === type) || { type, label: String(type || '').toUpperCase(), uses_port: false, options: [] };
+const BAD = ['down', 'loss', 'jitter'];
 
-let sel = null; // {from,to} custom query range (unix seconds)
-
-// ---- Compare overlay ("same period" dashed line) ----
-// Fetch the same target for an earlier window (the current window moved back by
-// shift seconds), then add shift back to the timestamps so it lies over the
-// current window. /api/series already takes from/to, so the server needs nothing.
-// The mode lives in memory only, like the time window.
-let cmpMode = 'off';
-let cmpData = null;      // the compare line currently drawn, for the tooltip
-let cmpInflight = null;  // own AbortController; a new render aborts it too
-let retentionSec = 0;    // /api/version retention_days; 0 = unknown yet, no limit
-// Raw samples are kept hot_days; older than that only hourly rows exist. Taken
-// from /api/version; falls back to the default 2 days (older server / not back yet).
-let rawKeepSec = 2 * 86400;
-const CMP_TIMEOUT = 15000; // give up on the compare fetch after 15 s ("unavailable")
-const CMP_NAMES = { prev: 'Previous period', day: 'Yesterday, same time', week: 'Last week, same time' };
-const cmpShift = (mode, w) => mode === 'prev' ? w : mode === 'day' ? 86400 : mode === 'week' ? 604800 : 0;
-// Current window [from,to] in unix seconds. Preset windows use the local clock.
-function curWindow() {
-  if (sel) return { from: sel.from, to: sel.to };
-  const to = Math.floor(Date.now() / 1000);
-  return { from: to - minutes * 60, to };
-}
-// The whole comparison period must be inside retention: from - shift >= now - retention.
-function cmpValid(mode, win) {
-  if (mode === 'off') return true;
-  if (!retentionSec) return true;
-  const now = Math.floor(Date.now() / 1000);
-  return (now - win.from) + cmpShift(mode, win.to - win.from) <= retentionSec;
-}
-// Grey out modes that can't be served; fall back to Off if the current one became
-// invalid. Returns whether it fell back.
-function syncCmpOptions(win) {
-  const box = $('cmpMode');
-  [...box.options].forEach(o => {
-    if (o.value === 'off') return;
-    o.disabled = !cmpValid(o.value, win);
-    o.title = o.disabled ? 'Beyond retention' : '';
-  });
-  const fell = !cmpValid(cmpMode, win);
-  if (fell) cmpMode = 'off';
-  box.value = cmpMode;
-  return fell;
-}
-
-// Row -> median, shared by the main chart and the compare line. Raw rounds carry
-// samples (median of the sorted samples); hourly buckets carry five percentiles
-// [min,p50,p90,p99,max] and the median is q[1] — sorting those five and taking the
-// middle would give P90, not a median.
-function roundMedian(r) {
-  const srt = (r.ms && r.ms.length) ? [...r.ms].sort((a,b)=>a-b) : [];
-  return { srt, med: srt.length ? srt[Math.floor(srt.length/2)] : 0 };
-}
-const bucketMedian = b => b.q ? b.q[1] : undefined;
-// [[ts_ms, median], ...] for a whole /api/series response, shifted by shiftSec.
-function medianLine(d, shiftSec = 0) {
-  const off = shiftSec * 1000, out = [];
-  if (d.tier === 'hourly') {
-    (d.buckets || []).forEach(b => { const m = bucketMedian(b); if (m !== undefined) out.push([b.t * 1000 + off, m]); });
-  } else {
-    (d.rounds || []).forEach(r => { const { srt, med } = roundMedian(r); if (srt.length) out.push([r.t * 1000 + off, med]); });
+// ---- the model behind one fog chart --------------------------------------------
+// Raw rounds (windows up to 24 h) are pooled into time buckets and the five fog
+// percentiles computed from every reply; hourly rows (longer windows) carry them
+// already ("fog"). Rows rolled up by an older fogping only have min/p50/p90:
+// their outer band is min..p90 and they have no inner band.
+function buildModel(d, from, to, intervalSec) {
+  const out = { from, to, buckets: [], hourly: d.tier === 'hourly' };
+  if (out.hourly) {
+    let lossW = 0, nW = 0, jitW = 0, jN = 0, bursts = 0;
+    const p50s = [], p95s = [];
+    for (const b of d.buckets || []) {
+      let q = null;
+      if (b.fog && b.fog.length === 5) q = b.fog;
+      else if (b.q) q = [b.q[0], b.q[1], b.q[1], b.q[1], b.q[2]];
+      const n = b.n || 1, p95 = isNum(b.p95) ? b.p95 : (b.q ? b.q[2] : undefined);
+      out.buckets.push({ t0: b.t, t1: b.t + 3600, q, loss: isNum(b.loss) ? b.loss : null,
+        down: !q && n > 0, burst: (b.bursts || 0) > 0, legacy: !b.fog });
+      if (isNum(b.loss)) { lossW += b.loss * n; nW += n; }
+      if (q) { p50s.push([q[2], n]); p95s.push([p95, n]); }
+      if (isNum(b.jitter)) { jitW += b.jitter * n; jN += n; }
+      bursts += b.bursts || 0;
+    }
+    out.stats = { p50: wmed(p50s), p95: wmed(p95s), loss: nW ? lossW / nW : undefined, jitter: jN ? jitW / jN : undefined, bursts };
+    return out;
   }
+  const span = to - from;
+  const step = Math.max(intervalSec || 60, Math.ceil(span / 180));
+  const nb = Math.ceil(span / step);
+  const acc = Array.from({ length: nb }, () => ({ ms: [], s: 0, r: 0, b: false }));
+  const pool = [];
+  let sent = 0, recv = 0, bursts = 0, jit = 0, jn = 0;
+  for (const r of d.rounds || []) {
+    if (!r.s) continue; // could not be measured: not loss, left out of everything
+    const i = Math.min(nb - 1, Math.floor((r.t - from) / step));
+    if (i < 0) continue;
+    const a = acc[i], ms = r.ms || [];
+    a.s += r.s; a.r += r.r; if (r.b) { a.b = true; bursts++; }
+    for (const v of ms) { a.ms.push(v); pool.push(v); }
+    for (let k = 1; k < ms.length; k++) { jit += Math.abs(ms[k] - ms[k - 1]); jn++; }
+    sent += r.s; recv += r.r;
+  }
+  acc.forEach((a, i) => {
+    if (!a.s) return;
+    a.ms.sort((x, y) => x - y);
+    out.buckets.push({ t0: from + i * step, t1: from + (i + 1) * step,
+      q: a.ms.length ? [.1, .25, .5, .75, .9].map(p => quant(a.ms, p)) : null,
+      loss: (a.s - a.r) / a.s * 100, down: a.r === 0, burst: a.b });
+  });
+  pool.sort((x, y) => x - y);
+  out.stats = { p50: quant(pool, .5), p95: quant(pool, .95), loss: sent ? (sent - recv) / sent * 100 : undefined,
+                jitter: jn ? jit / jn : undefined, bursts };
   return out;
 }
 
-// Fetch the comparison period. Superseded by a newer render -> null (silent). Any
-// other failure (HTTP error, network, bad JSON, timeout) -> { failed: true } and the
-// legend says "comparison data unavailable"; the main chart is never affected.
-// Success with no rows (new install, not enough history) -> { empty: true }.
-async function fetchCompare(name, win, mode) {
-  const shift = cmpShift(mode, win.to - win.from);
-  const from = win.from - shift, to = win.to - shift;
-  let reqFrom = from;
-  // The server picks the tier by span: <=24h reads raw rounds. If the shifted window
-  // is older than the raw tier keeps, raw is empty — so widen the request to ~25h to
-  // get hourly buckets back, then trim them to [from,to].
-  const now = Math.floor(Date.now() / 1000);
-  const widen = (to - from) <= 86400 && from < now - rawKeepSec - 3600;
-  if (widen) reqFrom = to - 86400 - 3600;
-  if (cmpInflight) cmpInflight.abort();
-  const ctl = new AbortController();
-  cmpInflight = ctl;
-  // The timeout uses the same controller; timedOut tells it apart from "superseded".
-  let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, CMP_TIMEOUT);
-  try {
-    const res = await fetch(`/api/series?target=${encodeURIComponent(name)}&from=${reqFrom}&to=${to}`, { signal: ctl.signal });
-    if (!res.ok) return { mode, failed: true };
-    const d = await res.json() || {};
-    if (widen && d.tier === 'hourly') d.buckets = (d.buckets || []).filter(b => b.t > from - 3600 && b.t <= to);
-    const pts = medianLine(d, shift);
-    if (!pts.length) return { mode, empty: true };
-    // The hour bucket straddling the window start is stamped at its start, so after
-    // the shift it would land left of the window and widen the x axis: clamp it.
-    if (pts[0][0] < win.from * 1000) pts[0][0] = win.from * 1000;
-    const hourly = d.tier === 'hourly';
-    // Raw points are one probe interval apart; the tooltip uses that as "nearby".
-    let gap = 3600e3;
-    if (!hourly && pts.length > 1) {
-      const ds = pts.slice(1).map((p, i) => p[0] - pts[i][0]).sort((a,b)=>a-b);
-      gap = ds[Math.floor(ds.length/2)] || 60e3;
+// Anomaly events in a window, from the buckets: runs of no-reply buckets (down),
+// of loss bursts or loss of 5% and more (loss), and of a median far above the
+// window's own (jitter: robust z of 3.5 and at least 1 ms, like the server's
+// status rule). Runs of one kind at most one bucket apart are merged.
+function findEvents(m) {
+  const bs = m.buckets, ev = [];
+  const meds = bs.filter(b => b.q).map(b => b.q[2]).sort((a, b) => a - b);
+  const base = quant(meds, .5);
+  const mad = quant(meds.map(v => Math.abs(v - base)).sort((a, b) => a - b), .5) || 0;
+  const thr = isNum(base) ? base + Math.max(1, 3.5 * 1.4826 * mad) : Infinity;
+  const kindOf = b => b.down ? 'down' : (b.burst || (b.loss || 0) >= 5) ? 'loss' : (b.q && b.q[2] > thr) ? 'jitter' : null;
+  let cur = null;
+  bs.forEach((b, i) => {
+    const k = kindOf(b);
+    if (k && cur && cur.kind === k && i - cur.last <= 2) { cur.last = i; cur.end = b.t1; cur.n++; cur.items.push(b); return; }
+    if (k) { cur = { kind: k, last: i, start: b.t0, end: b.t1, n: 1, items: [b] }; ev.push(cur); }
+  });
+  const bw = bs.length ? bs[0].t1 - bs[0].t0 : 0;
+  for (const e of ev) {
+    e.ongoing = e.end >= m.to - bw;
+    e.maxLoss = Math.max(...e.items.map(b => b.loss || 0));
+    e.nowLoss = e.items[e.items.length - 1].loss || 0;
+    e.peak = Math.max(...e.items.map(b => b.q ? b.q[2] : 0));
+    e.sigma = mad > 0 ? (e.peak - base) / (1.4826 * mad) : null;
+  }
+  return ev;
+}
+function eventText(e) {
+  if (e.kind === 'down') return T('evDown', e.n);
+  if (e.kind === 'loss') return e.ongoing ? T('evLossNow', e.n, e.maxLoss.toFixed(1), e.nowLoss.toFixed(1)) : T('evLoss', e.n, e.maxLoss.toFixed(1));
+  return T('evJitter', fmtMs(e.peak), e.sigma == null ? '>3.5' : e.sigma.toFixed(1));
+}
+
+// ---- drawing -------------------------------------------------------------------
+const SVGNS = 'http://www.w3.org/2000/svg';
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// Top of the Y axis: max(10 ms, p90 max x 1.15), on a 1/2/5 step. The 10 ms floor
+// keeps a healthy low-latency link a quiet flat line instead of magnified noise.
+function yScale(vmax) {
+  const top = Math.max(10, vmax * 1.15);
+  const raw = top / 5, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 5, 10].map(k => k * p).find(s => s >= raw);
+  return { step, max: step * Math.ceil(top / step - 1e-9) };
+}
+const TICKS = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
+// Loss strip steps (by lightness): up to 1%, 5%, 20%, above.
+const lossVar = l => l <= 1 ? '--loss-1' : l <= 5 ? '--loss-2' : l <= 20 ? '--loss-3' : '--loss-4';
+
+function drawChart(svg, m, uid) {
+  const W = Math.max(320, Math.round(svg.clientWidth || svg.parentNode.clientWidth || 900)), H = 212;
+  const L = 52, R = W - 12, top = 16, bot = 168;
+  const x = t => Math.max(L, Math.min(R, L + (t - m.from) / (m.to - m.from) * (R - L)));
+  const vmax = Math.max(0, ...m.buckets.filter(b => b.q).map(b => b.q[4]));
+  const ys = yScale(vmax), y = v => bot - Math.min(v, ys.max) / ys.max * (bot - top);
+  const f = v => v.toFixed(1);
+  const mono = 'font-family:var(--font-mono);font-size:11px';
+  let s = `<defs><pattern id="dz-${uid}" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">` +
+          `<line x1="0" y1="0" x2="0" y2="8" style="stroke:var(--crit-text);stroke-width:1;opacity:.28"></line></pattern></defs>`;
+  for (let v = 0; v <= ys.max + 1e-9; v += ys.step) {
+    const yy = f(y(v)), last = v + ys.step > ys.max + 1e-9;
+    s += `<line x1="${L}" x2="${R}" y1="${yy}" y2="${yy}" style="stroke:var(--grid);stroke-width:1"></line>` +
+         `<text x="${L - 8}" y="${f(y(v) + 4)}" text-anchor="end" style="fill:var(--ink-muted);${mono}">${+v.toFixed(3)}${last ? 'ms' : ''}</text>`;
+  }
+  // no-reply stretches: thin hatching, not a pink block
+  const evs = findEvents(m);
+  for (const e of evs.filter(e => e.kind === 'down')) {
+    const x0 = x(e.start), x1 = x(e.end);
+    s += `<rect x="${f(x0)}" y="${top}" width="${f(Math.max(1, x1 - x0))}" height="${bot - top}" style="fill:url(#dz-${uid})"></rect>`;
+    if (x1 - x0 > 140) s += `<text x="${f((x0 + x1) / 2)}" y="${f((top + bot) / 2 + 4)}" text-anchor="middle" style="fill:var(--crit-text);font-size:12px">${esc(T('unreachable'))}</text>`;
+  }
+  // fog bands and the median, one shape per stretch of buckets with replies
+  const segs = []; let seg = [];
+  m.buckets.forEach((b, i) => {
+    const prev = m.buckets[i - 1];
+    if (!b.q || (prev && b.t0 - prev.t1 > (b.t1 - b.t0) * 0.5)) { if (seg.length) segs.push(seg); seg = []; }
+    if (b.q) seg.push(b);
+  });
+  if (seg.length) segs.push(seg);
+  for (const sg of segs) {
+    const pts = sg.length === 1 ? [[sg[0].t0, sg[0]], [sg[0].t1, sg[0]]] : sg.map(b => [(b.t0 + b.t1) / 2, b]);
+    const band = (lo, hi) => pts.map(([t, b]) => `${f(x(t))},${f(y(b.q[hi]))}`)
+      .concat(pts.slice().reverse().map(([t, b]) => `${f(x(t))},${f(y(b.q[lo]))}`)).join(' ');
+    s += `<polygon points="${band(0, 4)}" style="fill:var(--fog-outer)"></polygon>`;
+    if (!sg.every(b => b.legacy)) s += `<polygon points="${band(1, 3)}" style="fill:var(--fog-inner)"></polygon>`;
+    s += `<polyline points="${pts.map(([t, b]) => `${f(x(t))},${f(y(b.q[2]))}`).join(' ')}" style="fill:none;stroke:var(--signal);stroke-width:1.5;stroke-linejoin:round"></polyline>`;
+  }
+  // event markers: dashed line and a label at the top; a label that would
+  // collide with the previous one is left out (the line stays)
+  let lastLabel = -1e9;
+  for (const e of evs.slice(-12)) {
+    const xx = x(e.start), col = e.kind === 'jitter' ? '--warn-text' : '--crit-text';
+    s += `<line x1="${f(xx)}" x2="${f(xx)}" y1="${top}" y2="${bot}" style="stroke:var(${col});stroke-width:1;stroke-dasharray:2 3"></line>`;
+    if (xx - lastLabel > 100) {
+      const lab = `${T('st_' + e.kind)} ${(m.to - m.from) > 86400 ? mmdd(e.start) + ' ' : ''}${hhmm(e.start)}`;
+      const left = xx - 4 > L + 90;
+      s += `<text x="${f(left ? xx - 4 : xx + 4)}" y="${top + 10}" text-anchor="${left ? 'end' : 'start'}" style="fill:var(${col});${mono};font-weight:600">${esc(lab)}</text>`;
+      lastLabel = xx;
     }
-    return { mode, hourly, pts, gap };
-  } catch {
-    return (ctl.signal.aborted && !timedOut) ? null : { mode, failed: true };
-  } finally {
-    clearTimeout(timer);
-    if (cmpInflight === ctl) cmpInflight = null;
   }
-}
-// Compare value at hover time ts. Hourly rows: the bucket containing ts; raw: nearest round.
-function cmpValueAt(cmp, ts) {
-  if (!cmp || !cmp.pts.length) return undefined;
-  const a = cmp.pts;
-  let lo = 0, hi = a.length - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (a[mid][0] <= ts) lo = mid; else hi = mid - 1; }
-  if (cmp.hourly) return (a[lo][0] <= ts && ts - a[lo][0] < 3600e3) ? a[lo][1] : undefined;
-  let best = a[lo];
-  if (lo + 1 < a.length && Math.abs(a[lo+1][0] - ts) < Math.abs(best[0] - ts)) best = a[lo+1];
-  return Math.abs(best[0] - ts) <= cmp.gap * 0.6 ? best[1] : undefined;
-}
-// Round up to 1/2/2.5/5 x 10^n so the top Y tick is a round number.
-function niceCeil(v) {
-  const p = Math.pow(10, Math.floor(Math.log10(v)));
-  for (const k of [1, 2, 2.5, 5, 10]) if (v <= k * p) return k * p;
-  return 10 * p;
-}
-// Text alternative for the canvas (WCAG 1.1.1): the window in one sentence, and the
-// history in at most 12 equal slices, so the shape of the curve is not visual-only.
-function describeChart(t, winLabel, info, st) {
-  const ts = Object.keys(info).map(Number).sort((a, b) => a - b);
-  const meds = ts.map(k => info[k].hourly ? (info[k].q ? info[k].q[1] : undefined) : (info[k].n ? info[k].med : undefined))
-                 .filter(v => v !== undefined);
-  let sum = `${t.name}${t.down ? ' (down)' : ''}, ${winLabel}: P50 ${st.p50} ms, P90 ${st.p90} ms, P99 ${st.p99} ms, loss ${st.loss}%, ${st.bursts} bursts.`;
-  if (meds.length) sum += ` Median RTT ranged from ${Math.min(...meds).toFixed(1)} to ${Math.max(...meds).toFixed(1)} ms over ${ts.length} ${info[ts[0]].hourly ? 'hours' : 'rounds'}.`;
-  else sum += ' No replies in this window.';
-  $('chartSum').textContent = sum;
-  const rows = $('chartRows'); rows.replaceChildren();
-  const n = Math.min(12, ts.length), when = ms => new Date(ms).toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-  for (let i = 0; i < n; i++) {
-    const part = ts.slice(Math.floor(i * ts.length / n), Math.floor((i + 1) * ts.length / n));
-    if (!part.length) continue;
-    const m = part.map(k => info[k].hourly ? (info[k].q ? info[k].q[1] : undefined) : (info[k].n ? info[k].med : undefined)).filter(v => v !== undefined).sort((a, b) => a - b);
-    const loss = Math.max(...part.map(k => info[k].lp || 0));
-    const b = part.reduce((a, k) => a + (info[k].hourly ? info[k].bursts : (info[k].b ? 1 : 0)), 0);
-    const tr = document.createElement('tr');
-    [`${when(part[0])} – ${when(part[part.length - 1])}`, m.length ? m[Math.floor(m.length / 2)].toFixed(1) : '–', loss.toFixed(1), String(b)]
-      .forEach((v, j) => { const c = document.createElement(j ? 'td' : 'th'); if (!j) c.scope = 'row'; c.textContent = v; tr.append(c); });
-    rows.append(tr);
+  // loss strip: 8 px under the chart; loss never recolours the median
+  s += `<rect x="${L}" y="177" width="${R - L}" height="8" style="fill:var(--surface-2)"></rect>`;
+  for (const b of m.buckets) {
+    if (!(b.loss > 0)) continue;
+    const x0 = x(b.t0), x1 = x(b.t1);
+    s += `<rect x="${f(x0)}" y="177" width="${f(Math.max(1.5, x1 - x0))}" height="8" style="fill:var(${lossVar(b.loss)})"><title>${esc(fmtPct(b.loss))}</title></rect>`;
   }
-}
-let renderSeq = 0;
-let inflight = null; // the series request in flight: cancel it before starting a new one,
-                     // or fast clicking piles up slow queries nobody wants on the server, dragging each other down.
-let rendering = false; // whether a render (including the slow band query) is still running
-async function render() {
-  const seq = ++renderSeq;
-  rendering = true;
-  try {
-    await renderInner(seq);
-  } finally {
-    if (seq === renderSeq) rendering = false; // only the latest render unlocks
+  // time axis; the right end is "now", in ink
+  const span = m.to - m.from;
+  const step = TICKS.find(t => span / t <= 7) || 604800;
+  const tz = -new Date().getTimezoneOffset() * 60;
+  for (let t = Math.ceil((m.from + tz) / step) * step - tz; t < m.to; t += step) {
+    const xx = x(t);
+    if (xx < L + 20 || xx > R - 70) continue;
+    s += `<text x="${f(xx)}" y="205" text-anchor="middle" style="fill:var(--ink-muted);${mono}">${step >= 86400 ? mmdd(t) : hhmm(t)}</text>`;
   }
+  s += `<text x="${R}" y="205" text-anchor="end" style="fill:var(--ink);${mono};font-weight:600">${span > 86400 ? mmdd(m.to) + ' ' : ''}${hhmm(m.to)}</text>`;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  return evs;
 }
 
-async function renderInner(seq) {
-  await loadTargets();
-  // Superseded by a newer render: leave now. Otherwise the abort() below would kill
-  // the newest render's request and the chart would stay on the old window.
-  if (seq !== renderSeq) return;
-  const t = targets.find(x => x.name === current);
-  if (!t) return;
-  let url = `/api/series?target=${encodeURIComponent(current)}`;
-  if (sel) url += `&from=${sel.from}&to=${sel.to}`;
-  else url += `&minutes=${minutes}`;
-  if (inflight) inflight.abort();
-  if (cmpInflight) { cmpInflight.abort(); cmpInflight = null; }
-  const ctl = new AbortController();
-  inflight = ctl;
-  // The comparison period is fetched in parallel; the main chart draws first and
-  // the dashed line is added when it arrives.
-  const win = curWindow();
-  syncCmpOptions(win);
-  const mode = cmpMode;
-  const cmpP = mode !== 'off' ? fetchCompare(current, win, mode) : Promise.resolve(null);
-  let d;
+// ---- dashboard -------------------------------------------------------------------
+const panels = new Map(); // target id -> panel
+let io = null;
+const queue = []; let running = 0;
+
+function statusBadge(st, item) {
+  st = st || 'nodata';
+  const b = el('span', 'b ' + st);
+  let txt = T('st_' + st);
+  if (st === 'loss' && item && isNum(item.loss_pct)) txt += ' ' + fmtPct(item.loss_pct);
+  if (st === 'nodata' && item && item.probe_error) { txt = T('probeErr'); b.title = item.probe_error; }
+  b.textContent = txt;
+  return b;
+}
+function matches(item) {
+  if (!query) return true;
+  const q = query.toLowerCase();
+  return [item.name, item.addr, item.group, item.type].some(v => v && String(v).toLowerCase().includes(q));
+}
+
+function makePanel(item) {
+  const wrap = el('div', 'fp-wrap');
+  const fp = el('section', 'fp'); fp.tabIndex = 0;
+  const head = el('div', 'fp-head');
+  const h = el('h2'), hName = el('span'), hState = el('span', 'sr-only');
+  h.append(hName, hState); head.append(h);
+  const svg = document.createElementNS(SVGNS, 'svg'); svg.setAttribute('role', 'img');
+  const note = el('div', 'note', T('loading'));
+  fp.append(head, svg, note);
+  wrap.append(fp);
+  const p = { wrap, fp, hName, hState, svg, note, item };
+  panels.set(item.id, p);
+  // Details only on hover (or keyboard focus): a card floats around the chart,
+  // over its neighbours, without pushing the layout.
+  let tOpen = 0;
+  wrap.addEventListener('mouseenter', () => { clearTimeout(tOpen); tOpen = setTimeout(() => openPop(p), 140); });
+  wrap.addEventListener('mouseleave', () => { clearTimeout(tOpen); closePop(p); });
+  fp.addEventListener('focus', () => openPop(p));
+  wrap.addEventListener('focusout', e => { if (!wrap.contains(e.relatedTarget)) closePop(p); });
+  wrap.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(p); });
+  io.observe(wrap);
+  return p;
+}
+function fillHead(p) {
+  const it = p.item;
+  p.hName.textContent = it.name;
+  // No badge on the panel; screen readers still hear the status with the name.
+  p.hState.textContent = ', ' + T('st_' + (it.status || 'nodata'));
+  p.svg.setAttribute('aria-label', T('chartLabel', it.name, range));
+}
+function showNote(p, text) { p.svg.style.display = 'none'; p.note.hidden = false; p.note.textContent = text; }
+function drawPanel(p) {
+  const c = series.get(`${p.item.name}|${range}`);
+  if (!c) { p.model = null; fillHead(p); return showNote(p, T('loading')); }
+  if (c.error) return showNote(p, T('fetchFail', c.error));
+  p.model = c.model;
+  fillHead(p);
+  if (!c.model.buckets.length) { p.events = []; return showNote(p, T('noData')); }
+  p.svg.style.display = ''; p.note.hidden = true;
+  p.events = drawChart(p.svg, c.model, p.item.id);
+}
+
+function enqueue(p) {
+  const c = series.get(`${p.item.name}|${range}`);
+  if (p.queued || (c && Date.now() - c.at < 55000)) return;
+  p.queued = true; queue.push(p); pump();
+}
+function pump() {
+  while (running < 4 && queue.length) {
+    const p = queue.shift(); running++;
+    loadSeries(p).finally(() => { p.queued = false; running--; pump(); });
+  }
+}
+async function loadSeries(p) {
+  const name = p.item.name, r = range, span = RANGES[r];
+  const to = Math.floor(Date.now() / 1000), from = to - span;
   try {
-    d = await (await fetch(url, { signal: ctl.signal })).json() || {};
+    const d = await getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=${span / 60}`);
+    const c = cfgOf(name);
+    series.set(`${name}|${r}`, { at: Date.now(), model: buildModel(d, from, to, c ? c.interval_sec : 60) });
   } catch (e) {
-    if (e.name === 'AbortError') return; // replaced by a newer click: leave quietly
-    throw e;
-  } finally {
-    if (inflight === ctl) inflight = null;
+    series.set(`${name}|${r}`, { at: Date.now(), error: e.message });
   }
-  if (seq !== renderSeq) return; // stale response: the view moved on, drop it
-
-  // Two kinds of rows. Raw rounds carry samples; hourly buckets carry five
-  // percentiles [min,p50,p90,p99,max]. They are not interchangeable: sorting a
-  // bucket's five numbers and taking the middle one yields its P90, not a median.
-  const hourly = d.tier === 'hourly';
-  const smoke = [], median = [], lossBars = [], burstPts = [];
-  const roundInfo = {};
-  let bursts = 0, lossPct = 0, p50, p90, p99;
-  if (!hourly) {
-    let sent = 0, recv = 0;
-    const pool = [];
-    (d.rounds || []).forEach(r => {
-      const ts = r.t * 1000;
-      const { srt, med: rmed } = roundMedian(r);
-      if (srt.length) median.push([ts, rmed]);
-      srt.forEach(v => {
-        smoke.push([ts, v, rmed ? Math.abs(v - rmed) / rmed : 0]); // dimension 2 = deviation from the round's median, as a ratio
-        pool.push(v);
-      });
-      sent += r.s; recv += r.r;
-      const lp = r.s ? (r.s - r.r) / r.s * 100 : 0;
-      if (lp > 0) lossBars.push([ts, lp]);
-      if (r.b) { bursts++; burstPts.push([ts, lp, `z-score ${r.z ? r.z.toFixed(2) : '—'} · loss ${lp.toFixed(0)}% (${r.s - r.r}/${r.s})`]); }
-      let avg = 0, mdev = 0;
-      if (srt.length) {
-        avg = srt.reduce((a,v)=>a+v,0) / srt.length;
-        mdev = Math.sqrt(srt.reduce((a,v)=>a+(v-avg)*(v-avg),0) / srt.length);
-      }
-      roundInfo[ts] = { med: rmed, lo: srt[0] || 0, hi: srt[srt.length-1] || 0, avg, mdev,
-                        n: srt.length, lp, lost: r.s - r.r, s: r.s, b: r.b, z: r.z || 0 };
-    });
-    pool.sort((a,b)=>a-b);
-    const q = p => pool[Math.min(pool.length-1, Math.floor(pool.length*p))];
-    if (pool.length) [p50, p90, p99] = [q(.5), q(.9), q(.99)];
-    lossPct = sent ? (sent-recv)/sent*100 : 0;
-  } else {
-    let lossW = 0, nW = 0;
-    const qs = [[], [], []]; // [value, weight] per P50/P90/P99
-    (d.buckets || []).forEach(b => {
-      const ts = b.t * 1000;
-      if (b.q) {
-        const m = bucketMedian(b);
-        median.push([ts, m]);
-        b.q.forEach(v => smoke.push([ts, v, m ? Math.abs(v - m) / m : 0]));
-        qs.forEach((arr, i) => arr.push([b.q[i+1], b.n]));
-      }
-      if (b.loss > 0) lossBars.push([ts, b.loss]);
-      if (b.bursts) { bursts += b.bursts; burstPts.push([ts, b.loss, `${b.bursts} burst${b.bursts > 1 ? 's' : ''} this hour · loss ${b.loss.toFixed(2)}%`]); }
-      lossW += b.loss * b.n; nW += b.n;
-      roundInfo[ts] = { hourly: true, q: b.q, n: b.n, lp: b.loss, bursts: b.bursts || 0 };
-    });
-    // Window percentiles can't be rebuilt from hourly ones; show the typical hour's
-    // (round-weighted median of the hourly values) and mark them as approximate.
-    const wmed = arr => {
-      if (!arr.length) return undefined;
-      arr.sort((a,b)=>a[0]-b[0]);
-      const half = arr.reduce((s,x)=>s+x[1],0) / 2;
-      let acc = 0;
-      for (const [v,w] of arr) { acc += w; if (acc >= half) return v; }
-      return arr[arr.length-1][0];
-    };
-    [p50, p90, p99] = qs.map(wmed);
-    lossPct = nW ? lossW / nW : 0;
-  }
-
-  const cmpName = mode !== 'off' ? CMP_NAMES[mode] + ' · P50' : '';
-  const legendBase = hourly
-    ? 'Line = hourly median · Smoke = hourly min/p50/p90/p99/max · Red bars = loss% · ◆ = bursts'
-    : 'Line = per-round median · Smoke = all samples · Red bars = loss% · ◆ = burst';
-  $('legend').textContent = legendBase + (cmpName ? ` · ┄ = ${cmpName}` : '');
-  const approx = hourly ? '≈' : '';
-  const fmt = v => v === undefined ? '–' : approx + v.toFixed(1);
-  ['p50','p90','p99'].forEach((id, i) => {
-    $(id).textContent = fmt([p50, p90, p99][i]);
-    $(id).title = hourly ? 'typical hour: round-weighted median of the hourly percentiles' : '';
-  });
-  $('loss').textContent = lossPct.toFixed(2);
-  $('loss').className = 'v' + (lossPct > 1 ? ' bad' : '');
-  $('bursts').textContent = bursts;
-  $('bursts').className = 'v' + (bursts ? ' bad' : '');
-
-  const winLabel = sel ? 'custom' : (document.querySelector('.rng button[data-m].on')?.textContent || minutes + 'm');
-  $('conclusion').textContent = (t.down ? '🔴 ' : '🟢 ') + `${t.name}: ${winLabel} P99 ${fmt(p99)} ms · loss ${lossPct.toFixed(2)}% · ${bursts} bursts`;
-  describeChart(t, winLabel, roundInfo, { p50: fmt(p50), p90: fmt(p90), p99: fmt(p99), loss: lossPct.toFixed(2), bursts });
-
-  // The main chart's own top (smoke + median); see the Y-axis guard further down.
-  let mainTop = 0;
-  smoke.forEach(p => { if (p[1] > mainTop) mainTop = p[1]; });
-  median.forEach(p => { if (p[1] > mainTop) mainTop = p[1]; });
-
-  const phos = cssv('--phos'), cmpColor = cssv('--cmp') || cssv('--dim');
-  chart.setOption({
-    animation: false,
-    grid: { left: 52, right: 46, top: 28, bottom: 42 },
-    xAxis: { type: 'time', axisLine: { lineStyle: { color: cssv('--grid-axis') } },
-             axisLabel: { color: cssv('--dim'), fontSize: 10,
-               formatter: v => {
-                 const d = new Date(v);
-                 const p = n => String(n).padStart(2, '0');
-                 // long windows show dates, short ones times of day; both lines when crossing midnight
-                 const span = sel ? (sel.to - sel.from) : minutes * 60;
-                 if (span > 86400) return `${p(d.getMonth()+1)}-${p(d.getDate())}`;
-                 if (span > 21600) return `${p(d.getMonth()+1)}-${p(d.getDate())}\n${p(d.getHours())}:${p(d.getMinutes())}`;
-                 return `${p(d.getHours())}:${p(d.getMinutes())}`;
-               } },
-             splitLine: { lineStyle: { color: cssv('--grid-split') } },
-             axisPointer: { show: true, snap: false,
-               lineStyle: { color: cssv('--dim'), opacity: .45 },
-               label: { show: true, backgroundColor: cssv('--panel'), color: cssv('--ink'),
-                        borderColor: cssv('--line'), borderWidth: 1, fontFamily: 'monospace', fontSize: 10,
-                        formatter: p => new Date(p.value).toLocaleTimeString() } } },
-    yAxis: [
-      { type: 'value', name: 'RTT ms', nameTextStyle: { color: cssv('--dim'), fontSize: 10 },
-        axisLabel: { color: cssv('--dim'), fontSize: 10 }, splitLine: { lineStyle: { color: cssv('--grid-split') } } },
-      // Loss has its own labelled axis, so the bars do not rely on colour alone.
-      { type: 'value', max: 100, name: 'loss %', nameTextStyle: { color: cssv('--dim'), fontSize: 10 },
-        axisLabel: { color: cssv('--dim'), fontSize: 10 }, splitLine: { show: false } }
-    ],
-    tooltip: { trigger: 'axis',
-      backgroundColor: cssv('--panel'), borderColor: cssv('--line'),
-      textStyle: { color: cssv('--ink'), fontSize: 11, fontFamily: 'monospace' },
-      formatter: params => {
-        // Take the time from the main median point: the (shifted) compare points are
-        // in params too and must not decide which round roundInfo looks up.
-        const mp = params.find(p => p.seriesId === 'median');
-        const ts = mp ? mp.value[0] : (params[0] && params[0].axisValue);
-        const i = roundInfo[ts];
-        if (!i) return '';
-        let html = `<b>${new Date(+ts).toLocaleString()}</b>`;
-        const cv = cmpValueAt(cmpData, +ts);
-        const cur = i.hourly ? (i.q ? i.q[1] : undefined) : (i.n ? i.med : undefined);
-        let cmpLine = '';
-        if (cv !== undefined) {
-          cmpLine = `<br><span style="color:${cmpColor}">┄ ${CMP_NAMES[cmpData.mode]} <b>${cv.toFixed(1)} ms</b>`;
-          if (cur !== undefined && cv > 0) {
-            const dp = (cur - cv) / cv * 100;
-            cmpLine += ` · Δ <b style="color:${dp > 0 ? cssv('--alert') : cssv('--phos')}">${dp >= 0 ? '+' : ''}${dp.toFixed(1)}%</b>`;
-          }
-          cmpLine += '</span>';
-        }
-        if (i.hourly) {
-          const f = v => v.toFixed(1);
-          html += i.q ? `<br>hour min/p50/p90/p99/max = ${i.q.map(f).join('/')} ms` : '<br>no replies this hour';
-          html += `<br>${i.n} rounds`;
-          html += `<br><span style="color:${i.lp > 0 ? cssv('--alert') : cssv('--dim')}">loss <b>${i.lp.toFixed(2)}%</b></span>`;
-          if (i.bursts) html += ` <span style="color:${cssv('--alert')}">· ◆ ${i.bursts} burst${i.bursts > 1 ? 's' : ''}</span>`;
-          return html + cmpLine;
-        }
-        html += `<br>rtt min/avg/max/mdev = ${i.lo.toFixed(3)}/${i.avg.toFixed(3)}/${i.hi.toFixed(3)}/${i.mdev.toFixed(3)} ms`;
-        html += `<br>median <b>${i.med.toFixed(1)} ms</b> · ${i.n} samples`;
-        html += `<br><span style="color:${i.lp > 0 ? cssv('--alert') : cssv('--dim')}">loss <b>${i.lp.toFixed(0)}%</b> (${i.lost}/${i.s})</span>`;
-        if (i.b) html += ` <span style="color:${cssv('--alert')}">· ◆ burst z=${i.z ? i.z.toFixed(2) : '—'}</span>`;
-        return html + cmpLine;
-      } },
-    // phosphor-beam gradient: samples near the line glow hot, scattered ones cool and fade
-    visualMap: { show: false, type: 'continuous', dimension: 2, min: 0, max: 0.5,
-      seriesIndex: 0,
-      inRange: { color: [cssv('--smoke-hot'), cssv('--smoke-mid'), cssv('--smoke-cool')],
-                 opacity: [0.5, 0.10] } },
-    series: [
-      { type: 'scatter', data: smoke, symbolSize: 2.2, silent: true, large: true },
-      { type: 'line', data: median, showSymbol: false, silent: true, z: 4,
-        lineStyle: { color: phos, width: 7, opacity: 0.10 } },
-      { id: 'median', type: 'line', data: median, showSymbol: false,
-        lineStyle: { color: phos, width: 1.6, shadowColor: phos, shadowBlur: +cssv('--glow') * 2 }, z: 5 },
-      { type: 'bar', yAxisIndex: 1, data: lossBars, barMaxWidth: 3,
-        itemStyle: { color: new echarts.graphic.LinearGradient(0, 0, 0, 1,
-          [{ offset: 0, color: cssv('--alert') }, { offset: 1, color: cssv('--lossbar') }]) } },
-      { type: 'scatter', yAxisIndex: 1, data: burstPts, symbol: 'diamond',
-        symbolSize: 9, itemStyle: { color: cssv('--alert') }, z: 6,
-        tooltip: { formatter: p => `◆ ${p.value[2]}` } },
-      // Compare dashed line: P50 only, no smoke. Data is merged in later by id.
-      { id: 'cmp', name: cmpName, type: 'line', data: [], showSymbol: false, z: 3,
-        lineStyle: { color: cmpColor, width: 1.3, type: 'dashed' },
-        itemStyle: { color: cmpColor } }
-    ]
-  }, true);
-  cmpData = null;
-
-  const cmp = await cmpP;
-  if (seq !== renderSeq || !cmp || cmp.mode !== cmpMode) return; // stale / superseded / switched: main chart stays
-  if (cmp.failed) { // failed or timed out: the legend must not keep promising "┄ = …"
-    $('legend').textContent = `${legendBase} · comparison data unavailable`;
-    return;
-  }
-  if (cmp.empty) {
-    $('legend').textContent += ' (no data in comparison period)';
-    return;
-  }
-  cmpData = cmp;
-  // A comparison period more than 3x higher than the main chart would flatten the
-  // main line on a shared axis. Size the axis to the main chart (top x 1.2, rounded),
-  // let the dashed line clip at the top edge, and print the compare peak.
-  const cmpTop = cmp.pts.reduce((m, p) => p[1] > m ? p[1] : m, 0);
-  const clip = mainTop > 0 && cmpTop > mainTop * 3;
-  // Main chart on raw rounds but the comparison only has hourly rows: draw steps
-  // (a bucket is stamped at its start and holds until the next one).
-  const opt = { series: [{ id: 'cmp', data: cmp.pts, step: (cmp.hourly && !hourly) ? 'end' : false }] };
-  if (clip) {
-    const peak = `↑ ${cmpTop.toFixed(1)} ms`;
-    opt.yAxis = [{ max: niceCeil(mainTop * 1.2) }];
-    opt.graphic = [{ type: 'text', id: 'cmpClip', right: 48, top: 2, silent: true,
-      style: { text: `┄ ${peak}`, fill: cmpColor, font: '10px monospace' } }];
-    $('legend').textContent += ` (${peak})`;
-  }
-  chart.setOption(opt);
+  if (r === range && panels.get(p.item.id) === p) drawPanel(p);
 }
 
-
-document.querySelectorAll('.rng button[data-m]').forEach(b => b.onclick = () => {
-  sel = null; $('selReset').style.display = 'none';
-  $('customFrom').value = ''; $('customTo').value = '';
-  document.querySelectorAll('.rng button[data-m]').forEach(x => x.classList.remove('on'));
-  b.classList.add('on');
-  minutes = +b.dataset.m;
-  render();
-});
-$('selReset').onclick = () => { sel = null; $('selReset').style.display = 'none'; render(); };
-$('cmpMode').onchange = () => { cmpMode = $('cmpMode').value; render(); };
-$('customGo').onclick = () => {
-  const fv = $('customFrom').value, tv = $('customTo').value;
-  if (!fv || !tv) return;
-  const from = Math.floor(new Date(fv).getTime() / 1000);
-  const to = Math.floor(new Date(tv).getTime() / 1000);
-  if (to <= from) return;
-  document.querySelectorAll('.rng button[data-m]').forEach(x => x.classList.remove('on'));
-  minutes = 0;
-  sel = { from, to };
-  $('selReset').style.display = '';
-  render();
-};
-$('tfilter').onclick = e => {
-  const b = e.target.closest('button[data-t]');
-  if (!b) return;
-  document.querySelectorAll('#tfilter button').forEach(x => x.classList.remove('on'));
-  b.classList.add('on');
-  typeFilter = b.dataset.t;
-  render();
-};
-
-// the version is shown on the page; retention decides which windows make sense
-fetch('/api/version').then(r => r.json()).then(d => {
-  if (d.editable) $('editBtn').style.display = '';
-  // Read-only instance: the list is readable, so it can be exported; import
-  // lives in the editor, which only --edit opens.
-  else $('exportPill').style.display = '';
-  const el = $('ver');
-  if (el && d.version) el.textContent = 'v' + String(d.version).replace(/^v/, '');
-  const keep = (d.retention_days || 0) * 1440;
-  retentionSec = keep * 60;
-  if (d.hot_days > 0) rawKeepSec = d.hot_days * 86400;
-  if (syncCmpOptions(curWindow())) render(); // current compare mode beyond retention -> fell back to Off, redraw
-  if (keep > 0) {
-    document.querySelectorAll('.rng button[data-m]').forEach(b => {
-      if (+b.dataset.m > keep) b.style.display = 'none';
-    });
-  }
-}).catch(() => {});
-
-render();
-setInterval(() => { if (!rendering) render(); }, 60000); // skip this auto-refresh while a slow query is still running
-// Beyond 24h the chart draws hourly buckets: the smoke is the five percentiles per
-// hour rather than every sample — raw samples are only kept for hot_days (2 by default).
-
-// ---- target editor (server started with --edit) ----
-let editingId = 0;
-function drawTargetTable() {
-  if ($('tgtPanel').style.display === 'none') return;
-  const body = $('tgtRows'); body.replaceChildren();
-  targets.forEach(t => {
-    const tr = document.createElement('tr');
-    const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text;
-                                  if (cls) td.className = cls; tr.append(td); };
-    cell(t.name); cell(typeInfo(t.type).label); cell(t.addr, 'mono');
-    cell(t.pace); cell(t.interval_sec + 's' + (t.interval_set ? '' : ' (pace)'), 'mono');
-    const act = document.createElement('td'); act.className = 'act';
-    const ed = document.createElement('button'); ed.className = 'lnk'; ed.textContent = 'edit';
-    ed.onclick = () => fillForm(t);
-    const del = document.createElement('button'); del.className = 'lnk del'; del.textContent = 'delete';
-    del.onclick = () => deleteTarget(t);
-    act.append(ed, del); tr.append(act); body.append(tr);
+function renderDash() {
+  const list = summary.targets || [];
+  const shown = list.filter(matches);
+  const box = $('panels'), seen = new Set();
+  shown.forEach(it => {
+    let p = panels.get(it.id);
+    if (p && p.item.name !== it.name) { io.unobserve(p.wrap); p.wrap.remove(); panels.delete(it.id); p = null; }
+    if (!p) p = makePanel(it);
+    p.item = it; seen.add(it.id);
+    box.append(p.wrap); // worst first: the order of /api/summary
+    drawPanel(p);
   });
+  for (const [id, p] of panels) if (!seen.has(id)) { io.unobserve(p.wrap); p.wrap.remove(); panels.delete(id); }
+  const empty = $('dashEmpty');
+  empty.hidden = shown.length > 0;
+  empty.textContent = list.length ? T('noMatch', query) : (info.editable ? T('noTargetsEdit') : T('noTargets'));
+  const bad = list.filter(t => BAD.includes(t.status)).length;
+  $('dashSum').textContent = summaryAt ? T(bad ? 'dashSumAnom' : 'dashSum', list.length, range, hhmm(summaryAt / 1000), bad) : '';
+  document.querySelectorAll('#range button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === range)));
+}
+
+// ---- hover card --------------------------------------------------------------------
+let openP = null;
+function closePop(p) {
+  if (!p.pop) return;
+  p.pop.remove(); p.pop = null; p.wrap.classList.remove('open');
+  if (openP === p) openP = null;
+}
+function metric(label, value, sub, cls) {
+  const m = el('div', 'm');
+  m.append(el('div', 'l', label), el('div', 'v' + (cls ? ' ' + cls : ''), value), el('div', 's', sub || ''));
+  return m;
+}
+function openPop(p) {
+  if (p.pop) return;
+  if (openP) closePop(openP);
+  openP = p;
+  const it = p.item, st = (p.model && p.model.stats) || {}, c = cfgOf(it.name), long = RANGES[range] > 86400;
+  const pop = el('div', 'fp-pop'); pop.setAttribute('role', 'group'); pop.setAttribute('aria-label', it.name);
+  const topBox = el('div', 'top');
+  const d = detail.get(it.name);
+  const mP50 = metric(T('mP50'), d ? fmtMs(d.p50recent) : '…', T('sWin', fmtMs(st.p50)));
+  const mP95 = metric(T('mP95'), fmtMs(st.p95), d && isNum(d.base95) ? T('sBase', fmtMs(d.base95)) : '', it.status === 'jitter' ? 'warn' : '');
+  const mJit = metric(T('mJitter'), fmtMs(st.jitter), T('sJitter'));
+  const mLoss = metric(T('mLoss'), fmtPct(st.loss), T('sBursts', st.bursts || 0), (st.loss || 0) >= 1 ? 'crit' : '');
+  const mAvail = metric(T('mAvail'), d ? fmtPct(d.avail) : '…', T('sAvail'));
+  topBox.append(mP50, mP95, mJit, mLoss, mAvail);
+  const acts = el('div', 'acts');
+  if (info.editable && c) {
+    const b = el('button', 'btn', T('edit')); b.type = 'button';
+    b.addEventListener('click', () => { closePop(p); location.hash = '#/targets'; setTimeout(() => fillForm(c), 0); });
+    acts.append(b);
+  }
+  topBox.append(acts);
+  const hole = el('div', 'hole');
+  const bottom = el('div', 'bottom');
+  const evBox = el('div', 'ev'); evBox.append(el('h3', '', T('events')));
+  const evs = (p.events || []).slice().reverse();
+  if (!evs.length) evBox.append(el('p', 'hint', T('noEvents')));
+  else {
+    const tb = el('table', 't'), th = el('thead'), hr = el('tr'), body = el('tbody');
+    ['colStart', 'colStatus', 'colWhat', 'colDur'].forEach(k => hr.append(el('th', '', T(k))));
+    th.append(hr); tb.append(th, body);
+    evs.slice(0, 6).forEach(e => {
+      const tr = el('tr'), sc = el('td');
+      sc.append(statusBadge(e.kind));
+      tr.append(el('td', 'mono', (long ? mmdd(e.start) + ' ' : '') + hhmm(e.start)), sc,
+                el('td', '', eventText(e)), el('td', 'mono', e.ongoing ? T('ongoing') : fmtDur(e.end - e.start)));
+      body.append(tr);
+    });
+    evBox.append(tb);
+  }
+  const cfgBox = el('div', 'cfg'); cfgBox.append(el('h3', '', T('config')));
+  const dl = el('dl', 'kv');
+  const kv = (k, v) => dl.append(el('dt', '', k), el('dd', '', v));
+  kv(T('cAddr'), it.addr || '–');
+  kv(T('cProto'), typeInfo(it.type).label);
+  if (c) kv(T('cProbe'), T('probeEvery', c.interval_sec, c.pace));
+  kv(T('cGroup'), it.group || '–');
+  kv(T('cRule'), T('rule'));
+  cfgBox.append(dl);
+  bottom.append(evBox, cfgBox);
+  pop.append(topBox, hole, bottom);
+  p.wrap.append(pop); p.pop = pop; p.wrap.classList.add('open');
+  hole.style.height = p.fp.offsetHeight + 'px';
+  pop.style.top = -topBox.offsetHeight + 'px';
+  if (!d || Date.now() - d.at > 60000) loadDetail(it.name).then(() => {
+    const dd = detail.get(it.name);
+    if (p.pop !== pop || !dd) return;
+    mP50.querySelector('.v').textContent = fmtMs(dd.p50recent);
+    mAvail.querySelector('.v').textContent = fmtPct(dd.avail);
+    if (isNum(dd.base95)) mP95.querySelector('.s').textContent = T('sBase', fmtMs(dd.base95));
+  });
+}
+// The hover card's numbers from outside the window: the last 5 minutes, and
+// 30 days of hourly rows for the p95 baseline and availability.
+async function loadDetail(name) {
+  try {
+    const [recent, month] = await Promise.all([
+      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=5`),
+      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=43200`)]);
+    const ms = (recent.rounds || []).flatMap(r => r.s ? r.ms || [] : []).sort((a, b) => a - b);
+    let lossW = 0, nW = 0; const p95s = [];
+    for (const b of month.buckets || []) {
+      const n = b.n || 1;
+      if (isNum(b.loss)) { lossW += b.loss * n; nW += n; }
+      if (isNum(b.p95)) p95s.push([b.p95, n]); else if (b.q) p95s.push([b.q[2], n]);
+    }
+    detail.set(name, { at: Date.now(), p50recent: quant(ms, .5), base95: wmed(p95s), avail: nW ? 100 - lossW / nW : undefined });
+  } catch (e) { /* the card keeps its dashes */ }
+}
+
+// ---- anomalies ---------------------------------------------------------------------
+function renderAnom() {
+  const all = summary.targets || [];
+  const rows = $('anomRows'); rows.replaceChildren();
+  const bad = all.filter(t => BAD.includes(t.status) && matches(t));
+  bad.forEach(t => {
+    const tr = el('tr', 'click'), sc = el('td');
+    sc.append(statusBadge(t.status, t));
+    tr.append(el('td', '', t.name), sc, el('td', 'mono', t.addr), el('td', 'mono', fmtMs(t.p50)), el('td', 'mono', fmtMs(t.p95)),
+              el('td', 'mono', fmtPct(t.loss_pct)), el('td', 'mono', String(t.bursts || 0)));
+    tr.addEventListener('click', () => { setQuery(t.name); location.hash = '#/'; });
+    rows.append(tr);
+  });
+  $('anomEmpty').hidden = bad.length > 0;
+  const n = all.filter(t => BAD.includes(t.status)).length;
+  $('anomCount').hidden = !n; $('anomCount').textContent = n;
+}
+
+// ---- targets -------------------------------------------------------------------------
+let editingId = 0, optValues = {};
+function renderTargets() {
+  const body = $('tgtRows'); body.replaceChildren();
+  const stOf = name => (summary.targets || []).find(s => s.name === name);
+  cfgs.filter(matches).forEach(t => {
+    const tr = el('tr'), sc = el('td'), s = stOf(t.name);
+    sc.append(statusBadge(s ? s.status : 'nodata', s));
+    tr.append(el('td', '', t.name), sc, el('td', '', typeInfo(t.type).label), el('td', 'mono', t.addr), el('td', '', t.group || ''),
+              el('td', 'mono', t.interval_sec + ' s' + (t.interval_set ? '' : T('fromPace'))));
+    const act = el('td', 'act');
+    if (info.editable) {
+      const ed = el('button', 'btn', T('edit')); ed.type = 'button'; ed.addEventListener('click', () => fillForm(t));
+      const del = el('button', 'btn danger', T('del')); del.type = 'button'; del.addEventListener('click', () => deleteTarget(t));
+      act.append(ed, ' ', del);
+    }
+    tr.append(act); body.append(tr);
+  });
+  $('tgtSum').textContent = T('tgtSum', cfgs.length);
+  $('tgtForm').hidden = !info.editable; $('ieImport').hidden = !info.editable; $('dropHint').hidden = !info.editable;
+  $('roHint').hidden = info.editable !== false;
 }
 function fillForm(t) {
+  if (!info.editable) return;
   editingId = t ? t.id : 0;
   $('fType').value = t ? t.type : (probeTypes[0] ? probeTypes[0].type : '');
   $('fHost').value = t ? t.host : '';
   $('fPort').value = t && t.port ? t.port : '';
   $('fName').value = t ? t.name : '';
+  $('fGroup').value = t && t.group ? t.group : '';
   $('fPace').value = t ? t.pace : 'normal';
   $('fIv').value = t && t.interval_set ? t.interval_set : '';
-  $('fSave').textContent = t ? 'save' : '+ add';
-  $('fCancel').style.display = t ? '' : 'none';
+  $('fSave').textContent = T(t ? 'save' : 'add');
+  $('fCancel').hidden = !t;
   $('tgtErr').textContent = '';
   optValues = (t && t.options) || {};
-  $('fType').onchange();
+  syncType();
   if (t) $('fHost').focus();
 }
 // The type's own options, drawn from the spec the server sent (options.go).
-// Values live in the inputs' data-key; nothing here knows any particular option.
-let optValues = {};
 function drawOptions() {
-  const box = $('fOpts'); box.innerHTML = '';
-  typeInfo($('fType').value).options?.forEach(s => {
+  const box = $('fOpts'); box.replaceChildren();
+  (typeInfo($('fType').value).options || []).forEach(s => {
     const id = 'o_' + s.key;
-    const lab = document.createElement('label'); lab.className = 'sr-only'; lab.htmlFor = id; lab.textContent = s.label;
-    let el;
-    if (s.kind === 'choice') {
-      el = document.createElement('select');
-      s.choices.forEach(c => { const o = document.createElement('option'); o.value = o.textContent = c; el.append(o); });
-    } else if (s.kind === 'bool') {
-      el = document.createElement('input'); el.type = 'checkbox';
-      const w = document.createElement('label'); w.className = 'pill'; w.append(el, document.createTextNode(' ' + s.label));
-      el.id = id; el.dataset.key = s.key; el.dataset.kind = s.kind; if (s.help) w.title = s.help;
-      el.checked = (s.key in optValues) ? !!optValues[s.key] : !!s.default;
+    let e;
+    if (s.kind === 'bool') {
+      e = el('input'); e.type = 'checkbox';
+      const w = el('label', 'chk'); w.append(e, document.createTextNode(s.label));
+      e.id = id; e.dataset.key = s.key; e.dataset.kind = s.kind; if (s.help) w.title = s.help;
+      e.checked = (s.key in optValues) ? !!optValues[s.key] : !!s.default;
       box.append(w); return;
-    } else {
-      el = document.createElement('input');
-      if (s.kind === 'int') { el.type = 'number'; el.style.width = '96px'; if (s.min != null) el.min = s.min; if (s.max) el.max = s.max; }
-      else { el.size = 16; if (s.max_len) el.maxLength = s.max_len; }
-      el.placeholder = s.label + (s.required ? '' : ' (optional)');
     }
-    el.id = id; el.dataset.key = s.key; el.dataset.kind = s.kind; el.title = s.help || s.label;
-    if (s.required) el.required = true;
+    const lab = el('label', 'sr-only', s.label); lab.htmlFor = id;
+    if (s.kind === 'choice') {
+      e = el('select', 'field');
+      s.choices.forEach(c => { const o = el('option', '', c); o.value = c; e.append(o); });
+    } else {
+      e = el('input', 'field mono');
+      if (s.kind === 'int') { e.type = 'number'; e.style.width = '96px'; if (s.min != null) e.min = s.min; if (s.max) e.max = s.max; }
+      else { e.size = 16; if (s.max_len) e.maxLength = s.max_len; }
+      e.placeholder = s.label + (s.required ? '' : T('optional'));
+    }
+    e.id = id; e.dataset.key = s.key; e.dataset.kind = s.kind; e.title = s.help || s.label;
+    if (s.required) e.required = true;
     const v = (s.key in optValues) ? optValues[s.key] : s.default;
-    if (v !== undefined && v !== null) el.value = v;
-    box.append(lab, el);
+    if (v !== undefined && v !== null) e.value = v;
+    box.append(lab, e);
   });
 }
 function readOptions() {
   const out = {};
-  $('fOpts').querySelectorAll('[data-key]').forEach(el => {
-    const k = el.dataset.key, kind = el.dataset.kind;
-    if (kind === 'bool') out[k] = el.checked;
-    else if (el.value === '') return;
-    else out[k] = kind === 'int' ? +el.value : el.value;
+  $('fOpts').querySelectorAll('[data-key]').forEach(e => {
+    const k = e.dataset.key, kind = e.dataset.kind;
+    if (kind === 'bool') out[k] = e.checked;
+    else if (e.value === '') return;
+    else out[k] = kind === 'int' ? +e.value : e.value;
   });
   return out;
 }
-$('fType').onchange = () => { $('fPort').style.display = typeInfo($('fType').value).uses_port ? '' : 'none'; drawOptions(); };
-$('fCancel').onclick = () => fillForm(null);
-async function targetCall(method, url, body) {
-  const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
-                                 body: body ? JSON.stringify(body) : undefined });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
-  return d;
-}
-$('tgtForm').onsubmit = async e => {
+function syncType() { $('fPort').hidden = !typeInfo($('fType').value).uses_port; drawOptions(); }
+$('fType').addEventListener('change', syncType);
+$('fCancel').addEventListener('click', () => fillForm(null));
+$('tgtForm').addEventListener('submit', async e => {
   e.preventDefault();
   const body = { type: $('fType').value, host: $('fHost').value, port: +$('fPort').value || 0,
-                 name: $('fName').value, pace: $('fPace').value, interval_sec: +$('fIv').value || 0,
-                 options: readOptions() };
+                 name: $('fName').value, group: $('fGroup').value, pace: $('fPace').value,
+                 interval_sec: +$('fIv').value || 0, options: readOptions() };
   try {
-    const t = editingId ? await targetCall('PUT', `/api/targets/${editingId}`, body)
-                        : await targetCall('POST', '/api/targets', body);
-    current = t.name; fillForm(null); render();
+    if (editingId) await sendJSON('PUT', `/api/targets/${editingId}`, body);
+    else await sendJSON('POST', '/api/targets', body);
+    fillForm(null); await refresh(true);
   } catch (err) { $('tgtErr').textContent = err.message; }
-};
+});
 async function deleteTarget(t) {
-  if (!confirm(`Stop probing "${t.name}"?\nIts history is kept, and comes back if you re-add the same name.`)) return;
+  if (!confirm(T('confirmDel', t.name))) return;
   try {
-    await targetCall('DELETE', `/api/targets/${t.id}`);
+    await sendJSON('DELETE', `/api/targets/${t.id}`);
     if (editingId === t.id) fillForm(null);
-    if (current === t.name) current = null;
-    render();
+    await refresh(true);
   } catch (err) { $('tgtErr').textContent = err.message; }
 }
-$('editBtn').onclick = () => {
-  const p = $('tgtPanel'), open = p.style.display === 'none';
-  p.style.display = open ? '' : 'none';
-  $('editBtn').classList.toggle('on', open);
-  drawTargetTable();
-};
 
-// ---- export / import (netping-targets file, see docs/targets-format.md) ----
-// The server parses and validates; the page only shows its verdict. The preview
-// is a dry run of the same request, and the confirmation sends the same bytes
-// again, so what is applied is re-checked against the list as it is by then.
+// Export / import of a netping-targets file (docs/targets-format.md). The server
+// parses and validates; the preview is a dry run of the same request, and the
+// confirmation sends the same bytes again.
 (() => {
-  const tr = (k, en) => (window.T ? T(k, en) : en);
-  const n = (k, en, v) => tr(k, en).replace('%d', v);
   let pending = null;
-  const msg = (text, bad) => { $('ieMsg').textContent = text; $('ieMsg').className = bad ? 'bad' : ''; };
-  const hide = () => { $('iePreview').style.display = 'none'; pending = null; };
-  const addr = r => typeInfo(r.type).uses_port ? (r.host.includes(':') ? `[${r.host}]:${r.port}` : `${r.host}:${r.port}`) : r.host;
-  async function post(body, dry) {
-    const res = await fetch('/api/targets/import' + (dry ? '?dry_run=1' : ''),
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
-    const d = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
-    return d;
-  }
+  const msg = (text, bad) => { $('ieMsg').textContent = text; $('ieMsg').className = bad ? 'err' : 'ok-msg'; };
+  const hide = () => { $('iePreview').hidden = true; pending = null; };
+  const addr = r => typeInfo(r.type).uses_port ? (String(r.host).includes(':') ? `[${r.host}]:${r.port}` : `${r.host}:${r.port}`) : r.host;
+  const post = (body, dry) => sendJSON('POST', '/api/targets/import' + (dry ? '?dry_run=1' : ''), body);
   function show(p, file) {
     $('ieTitle').textContent = p.name ? `${p.name} (${file})` : file;
-    const sum = $('ieSum'); sum.replaceChildren();
-    [[n('console.ieAdd', '%d to add', p.add.length)], [n('console.ieSkip', '%d skipped', p.skip.length)],
-     [n('console.ieInvalid', '%d invalid', p.invalid.length)]].forEach(([t], i) => {
-      if (i) sum.append(' · ');
-      const b = document.createElement('b'); b.textContent = t; sum.append(b);
-    });
+    $('ieSum').textContent = [T('ieAdd', p.add.length), T('ieSkip', p.skip.length), T('ieInvalid', p.invalid.length)].join(' · ');
     const rows = [
-      ...p.add.map(r => ({ row: r.row, cls: 'add', st: tr('console.ieStAdd', '+ add'), name: r.name,
-        what: `${typeInfo(r.type).label} ${addr(r)} · ${r.pace || 'normal'}${r.interval ? ' · ' + r.interval + 's' : ''}`,
-        why: r.restores_history ? tr('console.ieRestore', 'restores the history of a deleted target with this name') : '' })),
-      ...p.skip.map(r => ({ row: r.row, cls: 'skip', st: tr('console.ieStSkip', 'skip'), name: r.name, what: '',
-        why: r.code === 'exists' ? tr('console.ieExists', 'a target with this name already exists')
-           : r.code === 'duplicate' ? tr('console.ieDupe', 'same name earlier in this file') : r.reason })),
-      ...p.invalid.map(r => ({ row: r.row, cls: 'invalid', st: tr('console.ieStInvalid', '✕ invalid'),
-        name: r.name || '', what: '', why: r.error })),
-    ].sort((x, y) => x.row - y.row);
+      ...p.add.map(r => ({ row: r.row, cls: 'add', st: T('ieStAdd'), name: r.name,
+        what: `${typeInfo(r.type).label} ${addr(r)} · ${r.pace || 'normal'}${r.interval ? ' · ' + r.interval + ' s' : ''}`,
+        why: r.restores_history ? T('ieRestore') : '' })),
+      ...p.skip.map(r => ({ row: r.row, cls: 'skip', st: T('ieStSkip'), name: r.name, what: '',
+        why: r.code === 'exists' ? T('ieExists') : r.code === 'duplicate' ? T('ieDupe') : r.reason })),
+      ...p.invalid.map(r => ({ row: r.row, cls: 'invalid', st: T('ieStInvalid'), name: r.name || '', what: '', why: r.error })),
+    ].sort((a, b) => a.row - b.row);
     const body = $('ieRows'); body.replaceChildren();
     rows.forEach(r => {
-      const tr_ = document.createElement('tr'); tr_.className = r.cls;
-      [['#' + r.row, 'mono'], [r.st, 'st'], [r.name, ''], [r.what, 'mono'], [r.why, 'why']].forEach(([t, c]) => {
-        const td = document.createElement('td'); td.textContent = t; if (c) td.className = c; tr_.append(td);
-      });
-      body.append(tr_);
+      const tr = el('tr', r.cls);
+      [['#' + r.row, 'mono'], [r.st, 'st'], [r.name, ''], [r.what, 'mono'], [r.why, '']].forEach(([t, c]) => tr.append(el('td', c, t)));
+      body.append(tr);
     });
-    $('ieGo').textContent = p.add.length ? n('console.ieConfirm', 'Import %d targets', p.add.length)
-                                         : tr('console.ieNothing', 'Nothing to import');
+    $('ieGo').textContent = p.add.length ? T('ieConfirm', p.add.length) : T('ieNothing');
     $('ieGo').disabled = !p.add.length;
-    $('iePreview').style.display = '';
+    $('iePreview').hidden = false;
   }
   async function load(file) {
     hide(); msg('');
     if (!file) return;
-    if (file.size > 1048576) { msg(tr('console.ieTooBig', 'The file is larger than 1 MB.'), true); return; }
-    try {
-      const body = await file.text();
-      const p = await post(body, true);
-      pending = body;
-      show(p, file.name);
-    } catch (err) { msg(tr('console.ieFailed', 'Import failed:') + ' ' + err.message, true); }
+    if (file.size > 1048576) { msg(T('ieTooBig'), true); return; }
+    try { const body = await file.text(); const p = await post(body, true); pending = body; show(p, file.name); }
+    catch (err) { msg(T('ieFailed') + ' ' + err.message, true); }
   }
-  $('ieImport').onclick = () => { $('ieFile').value = ''; $('ieFile').click(); };
-  $('ieFile').onchange = () => load($('ieFile').files[0]);
-  $('ieCancel').onclick = () => { hide(); msg(''); };
-  $('ieGo').onclick = async () => {
+  $('ieImport').addEventListener('click', () => { $('ieFile').value = ''; $('ieFile').click(); });
+  $('ieFile').addEventListener('change', () => load($('ieFile').files[0]));
+  $('ieCancel').addEventListener('click', () => { hide(); msg(''); });
+  $('ieGo').addEventListener('click', async () => {
     if (!pending) return;
     $('ieGo').disabled = true;
-    try {
-      const p = await post(pending, false);
-      hide();
-      msg(n('console.ieDone', 'Imported %d targets.', p.imported));
-      render();
-    } catch (err) {
-      $('ieGo').disabled = false;
-      msg(tr('console.ieFailed', 'Import failed:') + ' ' + err.message, true);
-    }
-  };
-  const panel = $('tgtPanel');
-  const files = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
-  panel.addEventListener('dragover', e => { if (files(e)) { e.preventDefault(); panel.classList.add('drop'); } });
-  panel.addEventListener('dragleave', () => panel.classList.remove('drop'));
-  panel.addEventListener('drop', e => {
-    if (!files(e)) return;
-    e.preventDefault(); panel.classList.remove('drop');
-    load(e.dataTransfer.files[0]);
+    try { const p = await post(pending, false); hide(); msg(T('ieDone', p.imported)); await refresh(true); }
+    catch (err) { $('ieGo').disabled = false; msg(T('ieFailed') + ' ' + err.message, true); }
   });
+  const card = $('tgtCard');
+  const files = e => info.editable && e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  card.addEventListener('dragover', e => { if (files(e)) { e.preventDefault(); card.classList.add('drop'); } });
+  card.addEventListener('dragleave', () => card.classList.remove('drop'));
+  card.addEventListener('drop', e => { if (!files(e)) return; e.preventDefault(); card.classList.remove('drop'); load(e.dataTransfer.files[0]); });
 })();
 
-$('themeBtn').onclick = () => {
-  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-  localStorage.setItem('pp_theme', theme);
-  applyTheme();
-  render();
-};
-window.addEventListener('resize', () => chart && chart.resize());
+// ---- settings ----------------------------------------------------------------------
+function renderSettings() {
+  const theme = document.documentElement.dataset.theme;
+  document.querySelectorAll('#themeSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeV === theme)));
+  const dl = $('srvInfo'); dl.replaceChildren();
+  const kv = (k, v) => dl.append(el('dt', '', k), el('dd', '', v));
+  kv(T('sVersion'), info.version ? String(info.version) : '–');
+  if (info.retention_days) kv(T('sRetention'), T('days', info.retention_days));
+  if (info.hot_days) kv(T('sRaw'), T('days', info.hot_days));
+  if (info.editable !== undefined) kv(T('sEditable'), info.editable ? T('yes') : T('no'));
+}
+document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => {
+  document.documentElement.dataset.theme = b.dataset.themeV;
+  localStorage.setItem('fp_theme', b.dataset.themeV);
+  renderSettings();
+}));
+function setLang(v) {
+  if (!LANGS.includes(v)) return;
+  lang = v; localStorage.setItem('fp_lang', v);
+  applyWords(); renderAll();
+}
+$('lang').addEventListener('change', () => setLang($('lang').value));
+$('lang2').addEventListener('change', () => setLang($('lang2').value));
+
+// ---- routing, search, refresh -------------------------------------------------------
+const ROUTES = { '': 'dash', 'targets': 'targets', 'anomalies': 'anom', 'settings': 'settings' };
+let route = 'dash';
+function applyRoute() {
+  route = ROUTES[location.hash.replace(/^#\/?/, '').split('?')[0]] || 'dash';
+  document.querySelectorAll('[data-page]').forEach(s => { s.hidden = s.dataset.page !== route; });
+  document.querySelectorAll('a.nav').forEach(a => { if (a.dataset.route === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (openP) closePop(openP);
+  renderAll();
+}
+function renderAll() {
+  if (route === 'dash') renderDash();
+  if (route === 'targets') renderTargets();
+  if (route === 'settings') renderSettings();
+  renderAnom();
+  $('fTargets').textContent = (summary.targets || []).length;
+  $('fRetention').textContent = info.retention_days ? T('days', info.retention_days) : '–';
+  $('runText').textContent = summaryOK ? T('run') : T('runBad');
+  $('run').classList.toggle('bad', !summaryOK);
+}
+function setQuery(v) { query = v.trim(); $('q').value = v; renderAll(); }
+$('q').addEventListener('input', () => { query = $('q').value.trim(); renderAll(); });
+document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
+  range = b.dataset.r; localStorage.setItem('fp_range', range);
+  renderDash();
+  for (const p of panels.values()) if (p.visible) enqueue(p);
+}));
+window.addEventListener('hashchange', applyRoute);
+let rz = 0;
+window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { for (const p of panels.values()) if (p.model && p.model.buckets.length) drawPanel(p); }, 150); });
+
+// The summary orders and colours the dashboard; series load only for charts on
+// screen (or about to be), four at a time.
+async function refresh(withTargets) {
+  const win = Math.min(RANGES[range], 86400) / 60;
+  try {
+    const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m`),
+      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null)]);
+    summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
+    if (t) cfgs = t;
+  } catch (e) { summaryOK = false; }
+  renderAll();
+  for (const p of panels.values()) if (p.visible) enqueue(p);
+}
+
+async function start() {
+  applyWords();
+  io = new IntersectionObserver(entries => {
+    for (const en of entries) {
+      const p = [...panels.values()].find(x => x.wrap === en.target);
+      if (!p) continue;
+      p.visible = en.isIntersecting;
+      if (p.visible) enqueue(p);
+    }
+  }, { rootMargin: '400px 0px' });
+  try { info = await getJSON('/api/version'); } catch (e) { info = {}; }
+  if (info.version) $('ver').textContent = 'v' + String(info.version).replace(/^v/, '');
+  // Offer only the time ranges the server keeps data for.
+  if (info.retention_days) {
+    document.querySelectorAll('#range button').forEach(b => { b.hidden = RANGES[b.dataset.r] > info.retention_days * 86400; });
+    if (RANGES[range] > info.retention_days * 86400) range = '6h';
+  }
+  try { probeTypes = await getJSON('/api/probe-types') || []; } catch (e) { probeTypes = []; }
+  const sel = $('fType'); sel.replaceChildren();
+  probeTypes.forEach(p => { const o = el('option', '', p.label); o.value = p.type; sel.append(o); });
+  applyRoute();
+  await refresh(true);
+  if (info.editable) fillForm(null);
+  setInterval(() => refresh(false), 60000);
+  setInterval(() => refresh(true), 300000);
+}
+start();
 </script>
 </body>
 </html>
