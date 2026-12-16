@@ -35,6 +35,8 @@ tags:
     description: Measurements.
   - name: cluster
     description: Leader and followers (CLUSTER.md).
+  - name: registration
+    description: Registration key and the registered extras (REGISTRATION.md).
 security:
   - session: []
 paths:
@@ -547,6 +549,92 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/registration:
+    get:
+      tags: [registration]
+      operationId: getRegistration
+      summary: This instance's registration and the cluster node limit it gives.
+      responses:
+        "200":
+          description: Registration state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [registration]
+      operationId: installRegistration
+      summary: Install a registration key (needs `--edit`). It is verified offline and kept in the data directory.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [key]
+              properties:
+                key: { type: string, maxLength: 4096, description: "One line, starting FPK1." }
+      responses:
+        "200":
+          description: Installed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+    delete:
+      tags: [registration]
+      operationId: removeRegistration
+      summary: Remove the installed registration key (needs `--edit`). Nodes already in a cluster keep running.
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/branding:
+    get:
+      tags: [registration]
+      operationId: getBranding
+      summary: The custom header and footer lines. Empty while not registered.
+      responses:
+        "200":
+          description: Header and footer, plain text.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Branding" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [registration]
+      operationId: setBranding
+      summary: Set the custom header and footer (registered, needs `--edit`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Branding" }
+      responses:
+        "200":
+          description: Saved, as stored (trimmed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Branding" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
 components:
   securitySchemes:
     session:
@@ -869,6 +957,26 @@ components:
         version: { type: string }
         addr: { type: string }
         revoked: { type: boolean }
+    Registration:
+      type: object
+      required: [available, registered, node_limit]
+      properties:
+        available: { type: boolean, description: This build carries a public key and can verify registration keys. }
+        registered: { type: boolean, description: "A valid, unexpired key is installed." }
+        node_limit: { type: integer, description: "Most cluster nodes, the leader included: 3 unregistered." }
+        id: { type: string }
+        licensee: { type: string }
+        nodes: { type: integer }
+        issued: { type: integer, format: int64 }
+        expires: { type: integer, format: int64, description: "Unix seconds; absent: never." }
+        expired: { type: boolean }
+        problem: { type: string, description: Why an installed key file is not used. }
+    Branding:
+      type: object
+      additionalProperties: false
+      properties:
+        header: { type: string, maxLength: 120, description: "Plain text, one line." }
+        footer: { type: string, maxLength: 240, description: "Plain text, one line." }
     ClusterInfo:
       type: object
       required: [role]

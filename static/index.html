@@ -9,7 +9,9 @@
   // Theme before first paint, so a dark-theme user never sees a light flash.
   (function () {
     var t = localStorage.getItem('fp_theme');
-    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+    // dusk is the registered theme; the page drops it once it learns this
+    // instance is not registered.
+    document.documentElement.dataset.theme = t === 'dark' || t === 'dusk' ? t : 'light';
   })();
 </script>
 <style>
@@ -35,6 +37,18 @@
     --ok:#4cc38a; --warn-text:#f0b44c; --warn-bg:#33270d; --crit-text:#ff8a7a; --crit-bg:#3b1613;
     --loss-1:#5e5022; --loss-2:#94691f; --loss-3:#f26b3f; --loss-4:#ff9d8c;
     --down:#e5eaed; --shadow-popover:0 4px 16px rgba(0,0,0,0.55);
+  }
+  /* Dusk: the registered extra theme. Slate surfaces, a copper signal; the
+     state colours keep their meanings and stay apart from the signal. */
+  [data-theme="dusk"] {
+    --surface-0:#1b1f2a; --surface-1:#232836; --surface-2:#2c3242;
+    --line:#363d4f; --grid:#2a3040; --control-border:#7a8296;
+    --ink:#ece8df; --ink-muted:#aaa79f;
+    --signal:#d99a5b; --signal-text:#e8b27c; --on-signal:#1b1f2a; --signal-soft:#47372a;
+    --fog-outer:#d99a5b26; --fog-inner:#d99a5b5c; --focus:#e8b27c;
+    --ok:#7cc79a; --warn-text:#e6d36a; --warn-bg:#38341a; --crit-text:#ff8f86; --crit-bg:#3f1d22;
+    --loss-1:#5a5428; --loss-2:#a07b2a; --loss-3:#ec7357; --loss-4:#ffa094;
+    --down:#ece8df; --shadow-popover:0 4px 16px rgba(0,0,0,0.5);
   }
   :root {
     --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
@@ -194,6 +208,10 @@
   .tag { display:inline-block; font-size:11px; line-height:16px; padding:0 6px; border-radius:var(--radius-sm); border:1px solid var(--line); color:var(--ink-muted); white-space:nowrap; }
   .tag.synced { color:var(--signal-text); border-color:currentColor; }
   .code-out { margin-top:var(--space-3); }
+  .brand-line { color:var(--ink-muted); font-size:13px; margin-bottom:var(--space-4); overflow-wrap:anywhere; }
+  .brand-line.foot { margin:var(--space-6) 0 0; padding-top:var(--space-3); border-top:1px solid var(--line); font-size:12px; }
+  #regKey { width:100%; height:auto; padding:6px 8px; resize:vertical; font-size:12px; line-height:18px; }
+  .coffee { color:var(--ink-muted); }
   .code-out pre { background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
   #codeForm label { font-size:12px; color:var(--ink-muted); }
   .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
@@ -232,10 +250,13 @@
       <span><span data-i18n="footTargets">Targets</span> <b id="fTargets">–</b></span>
       <span><span data-i18n="footRetention">Kept</span> <b id="fRetention">–</b></span>
       <a href="https://github.com/githubflyideas/fogping" target="_blank" rel="noopener">fogping on GitHub</a>
+      <a id="coffee" class="coffee" target="_blank" rel="noopener" hidden data-i18n="coffee">Buy me a coffee</a>
     </div>
   </nav>
 
   <main id="main" tabindex="-1">
+    <!-- The registered custom header and footer: plain text, set in Settings. -->
+    <p class="brand-line" id="brandHead" hidden></p>
     <!-- Dashboard: one column of fog charts, worst first, like SmokePing. -->
     <section data-page="dash">
       <div class="head">
@@ -340,7 +361,7 @@
         <div class="set">
           <span data-i18n="setTheme">Theme</span>
           <div class="seg" id="themeSeg" role="group" data-i18n-label="setTheme" aria-label="Theme">
-            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button>
+            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button><button type="button" data-theme-v="dusk" data-i18n="themeDusk" hidden>Dusk</button>
           </div>
           <label for="lang2" data-i18n="language">Language</label>
           <select class="field" id="lang2" style="width:160px">
@@ -352,6 +373,33 @@
         <h2 data-i18n="setServer">This fogping</h2>
         <dl class="kv" id="srvInfo"></dl>
         <p class="hint" style="margin-top:12px" data-i18n="recordOnly"></p>
+      </div>
+      <div class="card" id="regCard">
+        <h2 data-i18n="regTitle">Registration</h2>
+        <dl class="kv" id="regInfo"></dl>
+        <p class="hint" id="regHint" style="margin-top:12px"></p>
+        <form id="regForm" autocomplete="off" hidden style="margin-top:12px">
+          <label class="sr-only" for="regKey" data-i18n="regKeyLabel">Registration key</label>
+          <textarea class="field mono" id="regKey" rows="3" spellcheck="false" data-i18n-ph="regKeyPh" placeholder="FPK1.…"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="btn primary" type="submit" id="regInstall" data-i18n="regInstall">Register</button>
+            <button class="btn" type="button" id="regReplace" hidden data-i18n="regReplace">Replace the key…</button>
+            <button class="btn danger" type="button" id="regRemove" hidden data-i18n="regRemove">Remove the key</button>
+            <span class="err" id="regErr" role="alert"></span>
+          </div>
+        </form>
+      </div>
+      <div class="card" id="brandCard" hidden>
+        <h2 data-i18n="brandTitle">Header and footer</h2>
+        <p class="hint" data-i18n="brandHint"></p>
+        <form class="set" id="brandForm" autocomplete="off" style="margin-top:12px">
+          <label for="bHead" data-i18n="brandHead">Header</label>
+          <input class="field" id="bHead" maxlength="120" style="width:100%">
+          <label for="bFoot" data-i18n="brandFoot">Footer</label>
+          <input class="field" id="bFoot" maxlength="240" style="width:100%">
+          <span></span>
+          <div class="row"><button class="btn primary" type="submit" data-i18n="save">Save</button><span class="err" id="brandErr" role="alert"></span><span class="ok-msg" id="brandOk" role="status"></span></div>
+        </form>
       </div>
       <div class="card" id="clusterCard">
         <h2 data-i18n="clTitle">Cluster</h2>
@@ -377,6 +425,7 @@
         </div>
       </div>
     </section>
+    <p class="brand-line foot" id="brandFoot" hidden></p>
   </main>
 </div>
 
@@ -435,6 +484,16 @@ const DICT = {
     waiting: '等待首次同步', justNow: '刚刚',
     codeTTL: '有效期', codeUses: '可加入次数', codeMake: '生成加入码',
     codeOnce: '加入码只显示这一次，{0} 前有效，可加入 {1} 次。在要加入的机器上运行：',
+    themeDusk: '暮色', coffee: '请我喝杯咖啡',
+    regTitle: '注册', regStatus: '状态', regNone: '未注册', regActive: '已注册', regExpiredS: '已过期', regTo: '注册给',
+    regNodes: '集群节点上限', regId: '注册号', regExpires: '有效期至', regNever: '长期有效', regProblem: '问题',
+    regHint: '注册后：集群可超过 3 个节点、多一个「暮色」主题、可自定义页眉和页脚，并且不再显示「请我喝杯咖啡」。单机使用不需要注册。',
+    regUnavailable: '这个版本的 fogping 不带验证注册号的公钥，暂时无法注册。',
+    regKeyLabel: '注册号', regKeyPh: '把注册号粘贴在这里（FPK1. 开头的一行）', regInstall: '注册', regRemove: '移除注册号',
+    regConfirmRemove: '移除注册号？\n已在集群里的节点照常运行；新的节点按未注册的上限（3 个）计算，「暮色」主题和页眉页脚会隐藏。',
+    regReplace: '更换注册号…', clHintLeaderReg: '注册号允许集群最多 {0} 个节点（含主节点）。',
+    regDone: '已注册给 {0}。',
+    brandTitle: '页眉和页脚', brandHint: '显示在每个页面的顶部和底部，纯文本。', brandHead: '页眉', brandFoot: '页脚', brandSaved: '已保存。',
     recordOnly: 'FOGPING 只在界面和日志里记录异常，不发通知。需要报警时由 Zabbix 拉取数据去做。',
   },
   ja: {
@@ -483,6 +542,16 @@ const DICT = {
     waiting: '初回の同期待ち', justNow: 'たった今',
     codeTTL: '有効期間', codeUses: '参加回数', codeMake: '参加コードを作る',
     codeOnce: '参加コードは今回だけ表示されます。{0} まで有効、{1} 回参加できます。参加するマシンで実行してください：',
+    themeDusk: '夕暮れ', coffee: 'コーヒーをおごる',
+    regTitle: '登録', regStatus: '状態', regNone: '未登録', regActive: '登録済み', regExpiredS: '期限切れ', regTo: '登録先',
+    regNodes: 'クラスターのノード上限', regId: '登録番号', regExpires: '有効期限', regNever: '無期限', regProblem: '問題',
+    regHint: '登録すると、クラスターで 4 ノード以上を使え、「夕暮れ」テーマとヘッダー・フッターのカスタマイズが加わり、「コーヒーをおごる」リンクが消えます。単独での利用に登録は要りません。',
+    regUnavailable: 'この fogping には登録キーを検証する公開鍵が入っていないため、今は登録できません。',
+    regKeyLabel: '登録キー', regKeyPh: '登録キーを貼り付けてください（FPK1. で始まる 1 行）', regInstall: '登録', regRemove: '登録キーを削除',
+    regConfirmRemove: '登録キーを削除しますか？\n参加済みのノードはそのまま動きます。新しいノードは未登録の上限（3 ノード）で数えられ、「夕暮れ」テーマとヘッダー・フッターは非表示になります。',
+    regReplace: '登録キーを入れ替える…', clHintLeaderReg: '登録キーにより、クラスターは {0} ノード（リーダーを含む）まで使えます。',
+    regDone: '{0} に登録しました。',
+    brandTitle: 'ヘッダーとフッター', brandHint: 'すべてのページの上と下に表示されます。テキストのみ。', brandHead: 'ヘッダー', brandFoot: 'フッター', brandSaved: '保存しました。',
     recordOnly: 'FOGPING は異常を画面とログに記録するだけで、通知はしません。アラートが必要なときは Zabbix がデータを取得して行います。',
   },
   en: {
@@ -531,6 +600,16 @@ const DICT = {
     waiting: 'waiting for its first sync', justNow: 'just now',
     codeTTL: 'Valid for', codeUses: 'Joins', codeMake: 'Make a join code',
     codeOnce: 'The join code is shown this once. Valid until {0}, for {1} join(s). On the host that joins, run:',
+    themeDusk: 'Dusk', coffee: 'Buy me a coffee',
+    regTitle: 'Registration', regStatus: 'Status', regNone: 'not registered', regActive: 'registered', regExpiredS: 'expired', regTo: 'Registered to',
+    regNodes: 'Cluster node limit', regId: 'Key id', regExpires: 'Valid until', regNever: 'no expiry', regProblem: 'Problem',
+    regHint: 'Registration lifts the 3-node cluster limit, adds the Dusk theme and a custom header and footer, and removes the Buy me a coffee link. A single host needs no registration.',
+    regUnavailable: 'This build of fogping carries no public key to verify registration keys, so it cannot be registered yet.',
+    regKeyLabel: 'Registration key', regKeyPh: 'Paste the registration key here (one line starting FPK1.)', regInstall: 'Register', regRemove: 'Remove the key',
+    regConfirmRemove: 'Remove the registration key?\nNodes already in the cluster keep running; new ones count against the unregistered limit (3 nodes), and the Dusk theme and the header and footer are hidden.',
+    regReplace: 'Replace the key…', clHintLeaderReg: 'The registration key allows up to {0} nodes, the leader included.',
+    regDone: 'Registered to {0}.',
+    brandTitle: 'Header and footer', brandHint: 'Shown at the top and bottom of every page, as plain text.', brandHead: 'Header', brandFoot: 'Footer', brandSaved: 'Saved.',
     recordOnly: 'FOGPING records anomalies in the interface and its log; it sends no notices. For alerting, Zabbix pulls the data.',
   },
 };
@@ -603,6 +682,11 @@ let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
 let cfgs = [];            // GET /api/targets: interval, pace, options per target
 let info = {};            // GET /api/version
 let cluster = { role: 'standalone' }; // GET /api/cluster
+let reg = {};             // GET /api/registration
+let branding = {};        // GET /api/branding
+// The Buy me a coffee page. Shown only in cluster mode and while not
+// registered; empty hides it.
+const COFFEE_URL = '';
 let probeTypes = [];
 const series = new Map(); // `${name}|${range}` -> { at, model } or { at, error }
 const detail = new Map(); // name -> { at, p50recent, base95, avail }
@@ -1220,8 +1304,78 @@ function renderSettings() {
   if (info.retention_days) kv(T('sRetention'), T('days', info.retention_days));
   if (info.hot_days) kv(T('sRaw'), T('days', info.hot_days));
   if (info.editable !== undefined) kv(T('sEditable'), info.editable ? T('yes') : T('no'));
+  renderRegistration();
   renderCluster();
 }
+function renderRegistration() {
+  const dl = $('regInfo'); dl.replaceChildren();
+  const kv = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
+  kv(T('regStatus'), reg.registered ? T('regActive') : reg.expired ? T('regExpiredS') : T('regNone'), reg.expired ? 'err' : '');
+  if (reg.licensee) {
+    kv(T('regTo'), reg.licensee);
+    kv(T('regId'), reg.id);
+    kv(T('regExpires'), reg.expires ? fullTime(reg.expires) : T('regNever'));
+  }
+  kv(T('regNodes'), String(reg.node_limit || 3));
+  if (reg.problem) kv(T('regProblem'), reg.problem, 'err');
+  $('regHint').textContent = reg.available === false ? T('regUnavailable') : reg.registered ? '' : T('regHint');
+  $('regHint').hidden = !$('regHint').textContent;
+  $('regForm').hidden = !info.editable || reg.available === false;
+  // With a key installed the box stays closed until asked for, to replace it.
+  const closed = !!reg.licensee && !regReplacing;
+  $('regKey').hidden = closed; $('regInstall').hidden = closed; $('regReplace').hidden = !closed;
+  $('regRemove').hidden = !reg.licensee;
+  $('brandCard').hidden = !reg.registered;
+  if (!$('brandCard').hidden && document.activeElement !== $('bHead') && document.activeElement !== $('bFoot')) {
+    $('bHead').value = branding.header || ''; $('bFoot').value = branding.footer || '';
+  }
+  $('brandForm').querySelectorAll('input,button').forEach(e => { e.disabled = !info.editable; });
+}
+// What registration changes on every page: the Dusk theme, the header and
+// footer lines, and the coffee link (cluster mode, unregistered only).
+function applyRegistration() {
+  const on = !!reg.registered;
+  document.querySelector('#themeSeg [data-theme-v="dusk"]').hidden = !on;
+  if (!on && document.documentElement.dataset.theme === 'dusk') document.documentElement.dataset.theme = 'light';
+  const line = (id, text) => { $(id).hidden = !(on && text); $(id).textContent = on ? (text || '') : ''; };
+  line('brandHead', branding.header); line('brandFoot', branding.footer);
+  const coffee = $('coffee');
+  coffee.hidden = on || !COFFEE_URL || (cluster.role || 'standalone') === 'standalone';
+  if (!coffee.hidden) coffee.href = COFFEE_URL;
+}
+async function loadRegistration() {
+  try { reg = await getJSON('/api/registration'); } catch (e) { /* keep the last known */ }
+  try { branding = reg.registered ? await getJSON('/api/branding') : {}; } catch (e) { branding = {}; }
+}
+$('regForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('regErr').textContent = '';
+  try {
+    reg = await sendJSON('PUT', '/api/registration', { key: $('regKey').value });
+    $('regKey').value = ''; regReplacing = false;
+    await Promise.all([loadRegistration(), loadCluster()]); applyRegistration(); renderSettings();
+    $('regHint').textContent = T('regDone', reg.licensee); $('regHint').hidden = false;
+  } catch (err) { $('regErr').textContent = err.message; }
+});
+let regReplacing = false;
+$('regReplace').addEventListener('click', () => { regReplacing = true; renderRegistration(); $('regKey').focus(); });
+$('regRemove').addEventListener('click', async () => {
+  if (!confirm(T('regConfirmRemove'))) return;
+  try {
+    reg = await sendJSON('DELETE', '/api/registration'); regReplacing = false;
+    await Promise.all([loadRegistration(), loadCluster()]); applyRegistration(); renderSettings();
+  }
+  catch (err) { $('regErr').textContent = err.message; }
+});
+$('brandForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('brandErr').textContent = ''; $('brandOk').textContent = '';
+  try {
+    branding = await sendJSON('PUT', '/api/branding', { header: $('bHead').value, footer: $('bFoot').value });
+    applyRegistration(); renderRegistration();
+    $('brandOk').textContent = T('brandSaved');
+  } catch (err) { $('brandErr').textContent = err.message; }
+});
 function renderCluster() {
   const dl = $('clInfo'); dl.replaceChildren();
   const kv = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
@@ -1232,7 +1386,7 @@ function renderCluster() {
     const nodes = cluster.nodes || [], live = nodes.filter(n => !n.revoked).length + 1;
     kv(T('clRevision'), String(cluster.revision));
     kv(T('clNodes'), T('clNodesOf', live, cluster.node_limit));
-    hint = T('clHintLeader', cluster.node_limit, cluster.node_limit + 1);
+    hint = reg.registered ? T('clHintLeaderReg', cluster.node_limit) : T('clHintLeader', cluster.node_limit, cluster.node_limit + 1);
     const body = $('clNodeRows'); body.replaceChildren();
     nodes.forEach(n => {
       const tr = el('tr'), cfg = el('td');
@@ -1329,10 +1483,12 @@ async function refresh(withTargets) {
   const win = Math.min(RANGES[range], 86400) / 60;
   try {
     const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m`),
-      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster()]);
+      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster(),
+      withTargets ? loadRegistration() : Promise.resolve()]);
     summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
     if (t) cfgs = t;
   } catch (e) { summaryOK = false; }
+  applyRegistration();
   renderAll();
   for (const p of panels.values()) if (p.visible) enqueue(p);
 }

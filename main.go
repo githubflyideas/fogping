@@ -111,6 +111,10 @@ func main() {
 		log.Fatalf("fogping did not start: %v", err)
 	}
 	cfg.Cluster = cluster
+	cfg.Reg = loadRegistration(cfg.DataDir, licenseKeys)
+	if l := cfg.Reg.describe(time.Now()); l != "" {
+		log.Print(l)
+	}
 
 	var probesLoaded []string
 	if *probes {

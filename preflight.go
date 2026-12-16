@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // setup is everything the command line and the environment decided.
@@ -247,10 +248,30 @@ func checkMachine(s setup) []machineCheck {
 		out = append(out, machineCheck{name: "port", detail: s.cfg.Listen + " is free"})
 	}
 
+	out = append(out, checkRegistration(s.cfg.DataDir, licenseKeys, time.Now()))
+
 	if s.probes {
 		out = append(out, checkProbes(probesDir)...)
 	}
 	return out
+}
+
+// checkRegistration reports the installed registration key. A key that cannot
+// be used is a warning: fogping starts, unregistered.
+func checkRegistration(dir string, keys []string, now time.Time) machineCheck {
+	i := loadRegistration(dir, keys).info(now)
+	c := machineCheck{name: "register", warnOnly: true}
+	switch {
+	case i.Problem != "":
+		c.err = errors.New(i.Problem + "; fogping runs unregistered")
+	case i.Expired:
+		c.err = fmt.Errorf("key %s for %q expired on %s; fogping runs unregistered", i.ID, i.Licensee, time.Unix(i.Expires, 0).UTC().Format("2006-01-02"))
+	case i.Registered:
+		c.detail = fmt.Sprintf("registered to %q, clusters up to %d nodes", i.Licensee, i.Nodes)
+	default:
+		c.detail = fmt.Sprintf("not registered; clusters run up to %d nodes", i.NodeLimit)
+	}
+	return c
 }
 
 // checkDataDir says whether the data directory exists and can be written, or can be

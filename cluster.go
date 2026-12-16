@@ -340,7 +340,7 @@ func (a *webApp) handleCluster(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, map[string]any{"role": roleLeader, "revision": a.store.clusterRevision(),
-			"node_limit": maxFreeNodes, "nodes": nodes})
+			"node_limit": a.cfg.Reg.nodeLimit(time.Now()), "nodes": nodes})
 	default:
 		stopped, err := a.store.stoppedTargets()
 		if err != nil {

@@ -47,9 +47,18 @@ file was added are described on the GitHub Releases page.
   leader its nodes (last seen, configuration up to date or behind, revoke) and
   join codes, shown once with the command to run; on a follower its leader and
   last sync.
-- Database schema 5 (cluster tables and revision triggers). Upgrading is
-  automatic and backs the database up first (`fogping.db.bak-v3` or
-  `fogping.db.bak-v4`); fogping 1.6 cannot open a database once upgraded.
+- Registration (docs/REGISTRATION.md). A registration key, verified offline
+  with the public key fogping carries, raises the cluster node limit to what it
+  states and turns on the Dusk theme and a custom header and footer line.
+  Install it in Settings, Registration, or as `fogping.license` in the data
+  directory. When a key expires or is removed, nodes already in a cluster keep
+  running; only new joins count against the free limit again. New routes:
+  `GET/PUT/DELETE /api/registration`, `GET/PUT /api/branding`. `--check`
+  reports the key.
+- Database schema 6: schema 5 added the cluster tables and revision
+  triggers, schema 6 the settings table (header and footer). Upgrading is
+  automatic and backs the database up first (`fogping.db.bak-vN`, named after
+  the version it held); fogping 1.6 cannot open a database once upgraded.
 
 ## 1.6.2 - 2026-12-14
 

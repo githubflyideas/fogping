@@ -97,3 +97,70 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     process.kill(-child.pid, 'SIGTERM');
   }
 });
+
+// The golden key of license_test.go, signed with the test key pair the test
+// server's leader trusts.
+const GOLDEN = 'FPK1.eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJsaWNlbnNlZSI6IkV4YW1wbGUgTmV0d29ya3MiLCJub2RlcyI6MTAsImlzc3VlZCI6MTc2NTg0MzIwMCwiZXhwaXJlcyI6MH0.LFGDcReKBArYmqimEakGqA9hHp3dr0hTV5SHtmlgjRXkCU1puYS7v5CcUgT0KQleGfK1JMPlGlujvaK3EubdBA';
+
+test('registration turns the extras on and off', {timeout: 180000}, async () => {
+  const {child, leader} = await startCluster();
+  const browser = await chromium.launch();
+  const errors = [];
+  try {
+    const p = await openPage(browser, leader + '/#/settings', errors);
+    const info = p.locator('#regInfo');
+    await info.locator('dd', {hasText: 'not registered'}).waitFor();
+    assert.match(await info.textContent(), /Cluster node limit3/);
+    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isHidden(), 'no Dusk theme unregistered');
+    assert.ok(await p.locator('#brandCard').isHidden());
+
+    // A wrong key says why and changes nothing.
+    await p.locator('#regKey').fill('FPK1.nonsense');
+    await p.getByRole('button', {name: 'Register', exact: true}).click();
+    await p.locator('#regErr', {hasText: /damaged/}).waitFor();
+
+    await p.locator('#regKey').fill(GOLDEN);
+    await p.getByRole('button', {name: 'Register', exact: true}).click();
+    await info.locator('dd', {hasText: 'Example Networks'}).waitFor();
+    assert.match(await info.textContent(), /Cluster node limit10/);
+    assert.equal(await p.locator('#regKey').inputValue(), '', 'the key is cleared from the form');
+    assert.match(await p.locator('#regHint').textContent(), /Registered to Example Networks/);
+    assert.match(await p.locator('#clInfo').textContent(), /2 \/ 10/, 'the cluster card follows at once');
+    assert.ok(await p.locator('#regKey').isHidden(), 'the key box closes once registered');
+    await p.getByRole('button', {name: 'Replace the key…'}).click();
+    assert.ok(await p.locator('#regKey').isVisible());
+
+    // Dusk theme, kept across a reload.
+    await p.locator('#themeSeg [data-theme-v="dusk"]').click();
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dusk');
+    await p.reload();
+    await info.locator('dd', {hasText: 'Example Networks'}).waitFor();
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dusk');
+
+    // Header and footer, as text, on every page.
+    await p.locator('#bHead').fill('Acme NOC <b>Tokyo</b>');
+    await p.locator('#bFoot').fill('Call the NOC: +81 3 0000 0000');
+    await p.locator('#brandForm').getByRole('button', {name: 'Save'}).click();
+    await p.locator('#brandOk', {hasText: 'Saved.'}).waitFor();
+    await p.goto(leader + '/#/');
+    assert.equal(await p.locator('#brandHead').textContent(), 'Acme NOC <b>Tokyo</b>', 'shown as text, never as markup');
+    assert.equal(await p.locator('#brandHead b').count(), 0);
+    assert.ok(await p.locator('#brandFoot').isVisible());
+
+    // Removing the key takes the extras away; the theme falls back.
+    await p.goto(leader + '/#/settings');
+    await p.getByRole('button', {name: 'Remove the key'}).click();
+    await info.locator('dd', {hasText: 'not registered'}).waitFor();
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'light');
+    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isHidden());
+    assert.ok(await p.locator('#brandHead').isHidden());
+    assert.ok(await p.locator('#brandCard').isHidden());
+
+    // The one 400 is the wrong key sent on purpose above.
+    assert.deepEqual(errors.filter(e => !/status of 400/.test(e)), []);
+    assert.equal(errors.length, 1);
+  } finally {
+    await browser.close();
+    process.kill(-child.pid, 'SIGTERM');
+  }
+});

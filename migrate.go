@@ -25,6 +25,7 @@ var migrations = []func(tx *sql.Tx) error{
 	migrateV3,
 	migrateV4,
 	migrateV5,
+	migrateV6,
 }
 
 func schemaVersion() int { return len(migrations) }
@@ -234,6 +235,13 @@ func migrateV5(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// migrateV6 adds settings: small values set from the web interface, such as
+// the registered custom header and footer (branding.go).
+func migrateV6(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)`)
+	return err
 }
 
 // backupBeforeUpgrade copies the database before a schema upgrade. An upgraded

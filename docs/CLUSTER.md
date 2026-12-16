@@ -139,8 +139,10 @@ version and address.
 working at once; the node keeps probing its last configuration, and reports
 that the leader no longer accepts it.
 
-A cluster runs up to **3 nodes, the leader included**, without registration.
-The fourth join is refused with a message that says so. The limit is checked
+A cluster runs up to **3 nodes, the leader included**, without registration,
+and as many as the registration key states with one
+([REGISTRATION.md](REGISTRATION.md)). A join past the limit is refused with a
+message that says so. The limit is checked
 only when a node joins: nodes already in the cluster are never stopped, and
 revoking a node makes room for another.
 

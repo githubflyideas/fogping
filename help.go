@@ -89,6 +89,9 @@ FLAGS
   --node-name=N   this follower's name in the cluster (default: the host name)
   --leave=keep|stop  leave the cluster and exit; synced targets become local
                   (keep) or stop being probed (stop). See docs/CLUSTER.md
+
+  A registration key (Settings, Registration; or fogping.license in the data
+  directory) raises the 3-node cluster limit: docs/REGISTRATION.md
   --zabbix        serve read-only stats to the Zabbix template (needs a token, see below)
   --check         check flags, login, tokens, data directory, database, port and
                   plugins; print a report and exit without starting anything

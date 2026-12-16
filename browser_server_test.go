@@ -18,7 +18,8 @@ import (
 //
 // BROWSER_TEST_SERVE=cluster serves a leader and a follower that joined it
 // for real instead, both with --edit and no login: the follower has a synced
-// target, a local one, one paused here and a name clash.
+// target, a local one, one paused here and a name clash. The leader verifies
+// registration keys with the test key pair (license_test.go).
 func TestBrowserServer(t *testing.T) {
 	switch os.Getenv("BROWSER_TEST_SERVE") {
 	case "":
@@ -44,7 +45,8 @@ func browserCluster(t *testing.T) (leaderURL, followerURL string) {
 	ls := newTestStore(t)
 	lrun := NewRunner(probe, ls, NewDetector(ls))
 	lc := newLeader()
-	lsrv := httptest.NewServer(newMux(&Config{Editable: true, Cluster: lc}, ls, lrun, nil))
+	reg := loadRegistration(t.TempDir(), testLicenseKeys) // unregistered; the browser test installs the golden key
+	lsrv := httptest.NewServer(newMux(&Config{Editable: true, Cluster: lc, Reg: reg}, ls, lrun, nil))
 	t.Cleanup(lsrv.Close)
 	for _, n := range []string{"edge-tokyo", "edge-paris", "shared-dns"} {
 		if _, err := ls.CreateTarget(tcpTarget(n)); err != nil {
