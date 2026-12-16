@@ -33,6 +33,10 @@ func main() {
 	public := flag.Bool("public-only", false, "probe public addresses only; refuse private, loopback, link-local (also FOGPING_PUBLIC_ONLY=1)")
 	check := flag.Bool("check", false, "check the configuration and this machine, report, and exit without starting")
 	genTokenPath := flag.String("gen-token", "", "write a new random Zabbix token to this file (owner-only) and exit")
+	leader := flag.Bool("leader", false, "be a cluster leader: followers pull this host's targets")
+	join := flag.String("join", "", "follow the cluster leader at this address (join code in FOGPING_JOIN_CODE)")
+	nodeName := flag.String("node-name", "", "this follower's name in the cluster (default: the host name)")
+	leave := flag.String("leave", "", "leave the cluster and exit: keep (synced targets become local) or stop")
 	args := aliasArgs(os.Args[1:])
 	for _, a := range args {
 		if a == "help" { // `fogping help` would otherwise be rejected as a bad auth arg
@@ -67,6 +71,14 @@ func main() {
 		return
 	}
 
+	if *leave != "" {
+		if err := leaveCmd(defaultConfig().DataDir, *leave); err != nil {
+			fmt.Fprintf(os.Stderr, "fogping: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	st, problems := prepare(startFlags{days: *days, localOnly: *localOnly, edit: *edit, zabbix: *zabbix, probe: *probes, publicOnly: *public},
 		append(authArgs, flag.Args()...), os.Getenv)
 	publicOnly = st.publicOnly
@@ -93,6 +105,13 @@ func main() {
 			"and lands in shell history. Prefer FOGPING_PASSWD=... in the environment or passwd-file=PATH.")
 	}
 
+	cluster, err := setupCluster(cfg.DataDir, *leader, *join, *nodeName, os.Getenv("FOGPING_JOIN_CODE"))
+	os.Unsetenv("FOGPING_JOIN_CODE")
+	if err != nil {
+		log.Fatalf("fogping did not start: %v", err)
+	}
+	cfg.Cluster = cluster
+
 	var probesLoaded []string
 	if *probes {
 		probesLoaded = loadProbes(probesDir)
@@ -101,7 +120,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("store init failed: %v", err)
 	}
-	if n, err := store.TargetRows(); err == nil && n == 0 {
+	if n, err := store.TargetRows(); err == nil && n == 0 && !cluster.isFollower() {
 		if _, err := store.CreateTarget(demoTarget); err != nil {
 			// Not fatal (the user can add targets themselves) but never silent: an
 			// empty first screen with no explanation looks like a broken install.
@@ -119,6 +138,9 @@ func main() {
 	stop := make(chan struct{})
 	go store.flushLoop(stop)
 	go housekeeping(cfg, store, stop)
+	if cluster.isFollower() {
+		go cluster.syncLoop(store, run, stop)
+	}
 
 	mode := "read-only targets (restart with --edit to change them in the web UI)"
 	if cfg.Editable {
@@ -128,6 +150,9 @@ func main() {
 		version, len(run.Targets()), mode, cfg.Listen, cfg.DataDir, cfg.RetentionDays)
 	if len(run.Targets()) == 0 {
 		log.Printf("no active targets — restart with --edit and add them in the web UI")
+	}
+	if l := cluster.describe(); l != "" {
+		log.Printf("%s", l)
 	}
 	log.Printf("security summary (lines marked ! deserve a look):")
 	for _, l := range securitySummary(st, probesLoaded) {

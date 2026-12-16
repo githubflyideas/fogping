@@ -295,7 +295,7 @@ func (t TargetCfg) OptInt(key string) int {
 // TargetCfg holds a map, so it cannot be compared with ==. Stored numbers come
 // back from JSON as float64 while a freshly validated map holds int, so compare
 // the canonical encoding rather than the maps.
-// UID and Group are not compared: they do not change what is probed.
+// UID, Group and Origin are not compared: they do not change what is probed.
 func sameTarget(a, b TargetCfg) bool {
 	return a.ID == b.ID && a.Name == b.Name && a.Type == b.Type && a.Host == b.Host &&
 		a.Port == b.Port && a.Pace == b.Pace && a.IntervalSec == b.IntervalSec &&

@@ -149,10 +149,10 @@ func TestProbeTypesExposeOptions(t *testing.T) {
 
 // sameTarget lists TargetCfg's fields by hand. A new field must be added there,
 // or changing it would not restart the running probe; this fails until it is.
-// UID and Group are left out on purpose: neither changes what is probed, and
-// Runner.apply takes them without a restart.
+// UID, Group and Origin are left out on purpose: none changes what is probed,
+// and Runner.apply takes them without a restart.
 func TestSameTargetCoversEveryField(t *testing.T) {
-	if n := reflect.TypeOf(TargetCfg{}).NumField(); n != 10 {
+	if n := reflect.TypeOf(TargetCfg{}).NumField(); n != 11 {
 		t.Fatalf("TargetCfg has %d fields; update sameTarget (options.go) and this number", n)
 	}
 }

@@ -81,6 +81,14 @@ FLAGS
   --days=N        days of history to keep (default 93, max 93)
   --version       print the version and exit
   --probes        load external probers from ./probes (docs/PROBE-PROTOCOL.md); off by default
+  --public-only   probe public addresses only; refuse private, loopback and
+                  link-local ones (also FOGPING_PUBLIC_ONLY=1)
+  --leader        be a cluster leader: followers pull this host's targets
+  --join=URL      follow the cluster leader at URL; the join code is read from
+                  FOGPING_JOIN_CODE. Once joined, plain ./fogping follows it
+  --node-name=N   this follower's name in the cluster (default: the host name)
+  --leave=keep|stop  leave the cluster and exit; synced targets become local
+                  (keep) or stop being probed (stop). See docs/CLUSTER.md
   --zabbix        serve read-only stats to the Zabbix template (needs a token, see below)
   --check         check flags, login, tokens, data directory, database, port and
                   plugins; print a report and exit without starting anything

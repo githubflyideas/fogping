@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -21,7 +22,7 @@ var (
 )
 
 func (s *Store) ActiveTargets() ([]TargetCfg, error) {
-	rows, err := s.db.Query(`SELECT id,uid,name,type,host,port,pace,interval_sec,options,grp
+	rows, err := s.db.Query(`SELECT id,uid,name,type,host,port,pace,interval_sec,options,grp,origin
 	                           FROM targets WHERE active=1 ORDER BY id`)
 	if err != nil {
 		return nil, err
@@ -31,7 +32,7 @@ func (s *Store) ActiveTargets() ([]TargetCfg, error) {
 	for rows.Next() {
 		var t TargetCfg
 		var opts string
-		if err := rows.Scan(&t.ID, &t.UID, &t.Name, &t.Type, &t.Host, &t.Port, &t.Pace, &t.IntervalSec, &opts, &t.Group); err != nil {
+		if err := rows.Scan(&t.ID, &t.UID, &t.Name, &t.Type, &t.Host, &t.Port, &t.Pace, &t.IntervalSec, &opts, &t.Group, &t.Origin); err != nil {
 			return nil, err
 		}
 		t.Options = decodeOptions(opts)
@@ -54,11 +55,29 @@ const newUID = `lower(hex(randomblob(16)))`
 // upsertTarget inserts a target, or reactivates a deleted one of the same name.
 // A reactivated row keeps its uid: it is the same target coming back. The first
 // parameter is a uid to give a new row (an import that carries one); empty asks
-// for a fresh one.
+// for a fresh one. Whatever is written here is local: a deleted synced row
+// reused by name becomes this host's own. Callers add the WHERE that limits it
+// to rows that may be reused (reuseWhere).
 const upsertTarget = `INSERT INTO targets(uid,name,type,host,port,pace,interval_sec,options,grp,active)
 VALUES(COALESCE(NULLIF(?,''),` + newUID + `),?,?,?,?,?,?,?,?,1)
 ON CONFLICT(name) DO UPDATE SET type=excluded.type, host=excluded.host, port=excluded.port,
-  pace=excluded.pace, interval_sec=excluded.interval_sec, options=excluded.options, grp=excluded.grp, active=1`
+  pace=excluded.pace, interval_sec=excluded.interval_sec, options=excluded.options, grp=excluded.grp,
+  origin='local', active=1`
+
+// reuseWhere: only a deleted row may be reused, and not one stopped on this
+// follower (that one is still the leader's, waiting to be resumed).
+const reuseWhere = ` WHERE targets.active=0 AND targets.stopped=0`
+
+// nameRefusal tells why a name could not be (re)used.
+func (s *Store) nameRefusal(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, name string) error {
+	var stopped bool
+	if q.QueryRow(`SELECT stopped FROM targets WHERE name=?`, name).Scan(&stopped); stopped {
+		return errNameSynced
+	}
+	return errNameTaken
+}
 
 func upsertArgs(uid string, t TargetCfg) []any {
 	return []any{uid, t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group}
@@ -67,21 +86,23 @@ func upsertArgs(uid string, t TargetCfg) []any {
 // CreateTarget adds a target, or reactivates a deleted one of the same name. It
 // refuses to overwrite an active target: that's what UpdateTarget is for.
 func (s *Store) CreateTarget(t TargetCfg) (TargetCfg, error) {
-	res, err := s.db.Exec(upsertTarget+` WHERE targets.active=0`, upsertArgs("", t)...)
+	res, err := s.db.Exec(upsertTarget+reuseWhere, upsertArgs("", t)...)
 	if err != nil {
 		return t, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return t, errNameTaken
+		return t, s.nameRefusal(s.db, t.Name)
 	}
+	t.Origin = originLocal
 	err = s.db.QueryRow(`SELECT id, uid FROM targets WHERE name=?`, t.Name).Scan(&t.ID, &t.UID)
 	return t, err
 }
 
-// UpdateTarget rewrites an active target by id. Renames keep the id, so they keep history.
+// UpdateTarget rewrites an active local target by id. Renames keep the id, so
+// they keep history. A synced target is the leader's to change.
 func (s *Store) UpdateTarget(t TargetCfg) (TargetCfg, error) {
 	res, err := s.db.Exec(`UPDATE targets SET name=?,type=?,host=?,port=?,pace=?,interval_sec=?,options=?,grp=?
-	                        WHERE id=? AND active=1`,
+	                        WHERE id=? AND active=1 AND origin='local'`,
 		t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group, t.ID)
 	var se sqlite3.Error
 	if errors.As(err, &se) && se.ExtendedCode == sqlite3.ErrConstraintUnique {
@@ -96,20 +117,22 @@ func (s *Store) UpdateTarget(t TargetCfg) (TargetCfg, error) {
 		return t, err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return t, errNotFound
+		return t, s.whyNot(t.ID, errSynced)
 	}
+	t.Origin = originLocal
 	err = s.db.QueryRow(`SELECT uid FROM targets WHERE id=?`, t.ID).Scan(&t.UID)
 	return t, err
 }
 
-// DeactivateTarget stops probing; rounds stay until retention removes them.
+// DeactivateTarget deletes a local target: it stops probing and its rounds
+// stay until retention removes them. A synced target is stopped instead.
 func (s *Store) DeactivateTarget(id int64) error {
-	res, err := s.db.Exec(`UPDATE targets SET active=0 WHERE id=? AND active=1`, id)
+	res, err := s.db.Exec(`UPDATE targets SET active=0 WHERE id=? AND active=1 AND origin='local'`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return errNotFound
+		return s.whyNot(id, errSynced)
 	}
 	return nil
 }
@@ -157,12 +180,12 @@ func (s *Store) ImportTargets(ts []TargetCfg) error {
 				uid = ""
 			}
 		}
-		res, err := tx.Exec(upsertTarget+` WHERE targets.active=0`, upsertArgs(uid, t)...)
+		res, err := tx.Exec(upsertTarget+reuseWhere, upsertArgs(uid, t)...)
 		if err != nil {
 			return fmt.Errorf("%q: %w", t.Name, err)
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
-			return fmt.Errorf("%q: %w", t.Name, errNameTaken)
+			return fmt.Errorf("%q: %w", t.Name, s.nameRefusal(tx, t.Name))
 		}
 	}
 	return tx.Commit()
