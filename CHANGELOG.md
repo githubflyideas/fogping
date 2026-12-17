@@ -3,7 +3,7 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.7.1 - 2026-12-17
 
 - Cluster sync hardening: join-code and node-token throttling are separate,
   so join guesses cannot lock out followers polling for config; a failed
