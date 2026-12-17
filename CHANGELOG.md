@@ -3,6 +3,15 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.7 - 2026-12-17
+
+- Six full README editions in population order: English, Simplified
+  Chinese, Spanish, Arabic, French and Russian, each with the logo
+  and a language switcher.
+- The web UI now speaks the same six languages (plus Japanese).
+  Arabic renders right-to-left; long labels in Spanish, French and
+  Russian wrap instead of overflowing controls, navigation and tabs.
+
 ## 1.8.6 - 2026-12-17
 
 - While viewing a follower site, the Targets page status badges now
