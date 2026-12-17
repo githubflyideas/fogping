@@ -190,23 +190,30 @@ func since(rec []Round, t int64) []Round {
 }
 
 func fillWindow(it *summaryItem, rec []Round) {
-	st := calcStats(rec)
-	it.Rounds, it.Bursts = st.Rounds, st.Bursts
-	if st.Rounds == 0 {
-		return
-	}
-	it.LossPct = ptr(round2(st.LossPct))
+	var sent, recv int
 	var pool []float64
 	jit, jn := 0.0, 0
 	for _, r := range rec {
 		if r.S == 0 {
 			continue
 		}
+		it.Rounds++
+		sent += r.S
+		recv += r.R
+		if r.B {
+			it.Bursts++
+		}
 		pool = append(pool, r.MS...)
 		if j, ok := roundJitter(r.MS); ok {
 			jit += j
 			jn++
 		}
+	}
+	if it.Rounds == 0 {
+		return
+	}
+	if sent > 0 {
+		it.LossPct = ptr(round2(100 * float64(sent-recv) / float64(sent)))
 	}
 	if len(pool) > 0 {
 		sort.Float64s(pool)

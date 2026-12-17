@@ -23,8 +23,8 @@ jobs:
         run: |
           go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
           gocyclo -over 15 web.go stats.go
-      - name: OpenAPI spec matches the routes
-        run: go test -count=1 -run 'TestOpenAPI|TestAPI' -v .
+      - name: Go test suite (with race detector)
+        run: go test -race -count=1 ./...
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22', cache: npm, cache-dependency-path: browser/package-lock.json }
       - name: OpenAPI lint

@@ -164,17 +164,23 @@ func (r *Registration) active(now time.Time) bool {
 // nodeLimit is the most nodes a cluster may have now, the leader included.
 // Only joins are counted against it: nodes already in never stop.
 func (r *Registration) nodeLimit(now time.Time) int {
-	if !r.active(now) {
+	if r == nil {
 		return maxFreeNodes
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.lic == nil || r.lic.expired(now) {
+		return maxFreeNodes
+	}
 	return r.lic.Nodes
 }
 
 // install verifies key and keeps it: in the data directory, then in memory.
 // An expired key is refused: installing it would change nothing.
 func (r *Registration) install(key string, now time.Time) (License, error) {
+	if r == nil {
+		return License{}, errors.New("registration is not configured")
+	}
 	l, err := parseLicense(key, r.keys)
 	if err != nil {
 		return l, err
@@ -182,23 +188,26 @@ func (r *Registration) install(key string, now time.Time) (License, error) {
 	if l.expired(now) {
 		return l, fmt.Errorf("this key expired on %s", time.Unix(l.Expires, 0).UTC().Format("2006-01-02"))
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if err := writeFileAtomic(filepath.Join(r.dir, licenseFileName), []byte(strings.TrimSpace(key)+"\n"), 0o600); err != nil {
 		return l, err
 	}
-	r.mu.Lock()
 	r.lic, r.problem = &l, ""
-	r.mu.Unlock()
 	return l, nil
 }
 
 // remove deletes the installed key.
 func (r *Registration) remove() error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if err := os.Remove(filepath.Join(r.dir, licenseFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	r.mu.Lock()
 	r.lic, r.problem = nil, ""
-	r.mu.Unlock()
 	return nil
 }
 
@@ -231,7 +240,7 @@ type registrationInfo struct {
 }
 
 func (r *Registration) info(now time.Time) registrationInfo {
-	out := registrationInfo{Available: r != nil && len(r.keys) > 0, Registered: r.active(now), NodeLimit: r.nodeLimit(now)}
+	out := registrationInfo{Available: r != nil && len(r.keys) > 0, NodeLimit: maxFreeNodes}
 	if r == nil {
 		return out
 	}
@@ -241,6 +250,10 @@ func (r *Registration) info(now time.Time) registrationInfo {
 	if l := r.lic; l != nil {
 		out.ID, out.Licensee, out.Nodes, out.Issued, out.Expires = l.ID, l.Licensee, l.Nodes, l.Issued, l.Expires
 		out.Expired = l.expired(now)
+		if !out.Expired {
+			out.Registered = true
+			out.NodeLimit = l.Nodes
+		}
 	}
 	return out
 }
@@ -258,6 +271,10 @@ func writeFileAtomic(path string, b []byte, mode os.FileMode) error {
 		return err
 	}
 	if _, err := tmp.Write(b); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		return err
 	}

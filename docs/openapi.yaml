@@ -71,27 +71,6 @@ paths:
             text/html: {}
         "405":
           description: Wrong method (plain text; not under `/api/`).
-  /static/{path}:
-    get:
-      tags: [pages]
-      operationId: getStatic
-      summary: Embedded static files (the route is the prefix `/static/`).
-      security: []
-      parameters:
-        - name: path
-          in: path
-          required: true
-          description: File path below `/static/`; may contain `/`.
-          schema: { type: string }
-      responses:
-        "200":
-          description: The file.
-          content:
-            "*/*": {}
-        "404":
-          description: No such file (plain text, not under `/api/`).
-        "405":
-          description: Wrong method (plain text; not under `/api/`).
   /api/login:
     post:
       tags: [auth]
@@ -254,6 +233,7 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
         "500": { $ref: "#/components/responses/Internal" }
   /api/targets/export:
     get:
@@ -1044,7 +1024,7 @@ components:
       properties:
         role: { type: string, enum: [standalone, leader, follower] }
         revision: { type: integer, format: int64, description: Leader. }
-        node_limit: { type: integer, description: "Leader: nodes allowed without registration, the leader included." }
+        node_limit: { type: integer, description: "Leader: effective node limit (3 without registration, or the registration key limit), the leader included." }
         nodes: { type: array, items: { $ref: "#/components/schemas/ClusterNode" }, description: Leader. }
         leader: { type: string, description: Follower. }
         node_name: { type: string, description: Follower. }
@@ -1067,7 +1047,14 @@ components:
                   name: { type: string }
                   kind: { type: string, enum: [local, synced, stopped, deleted], description: What holds the name here. }
                   reason: { type: string, description: The kind in English words. }
-            skipped: { type: array, items: { type: object } }
+            skipped:
+              type: array
+              items:
+                type: object
+                properties:
+                  uid: { type: string }
+                  name: { type: string }
+                  reason: { type: string }
         stopped:
           type: array
           description: "Follower: synced targets stopped here."

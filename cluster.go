@@ -130,6 +130,10 @@ func writeClusterFile(dir string, f clusterFile) error {
 		tmp.Close()
 		return err
 	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
@@ -236,6 +240,11 @@ func (c *Cluster) requestSync() {
 }
 
 func (c *Cluster) syncOnce(store *Store, run *Runner) {
+	if store.reconcile.Swap(false) {
+		c.mu.Lock()
+		c.etag = ""
+		c.mu.Unlock()
+	}
 	cfg, changed, err := c.pull()
 	now := time.Now().Unix()
 	c.mu.Lock()
@@ -256,6 +265,7 @@ func (c *Cluster) syncOnce(store *Store, run *Runner) {
 	res, err := store.applyLeaderConfig(cfg)
 	if err != nil {
 		c.mu.Lock()
+		c.etag = ""
 		c.status.LastError = "applying the configuration: " + err.Error()
 		c.mu.Unlock()
 		log.Printf("cluster: applying revision %d: %v", cfg.Revision, err)
@@ -263,6 +273,11 @@ func (c *Cluster) syncOnce(store *Store, run *Runner) {
 	}
 	if err := run.Reload(); err != nil {
 		log.Printf("cluster: reload: %v", err)
+		c.mu.Lock()
+		c.etag = ""
+		c.status.LastError = "reloading targets: " + err.Error()
+		c.mu.Unlock()
+		return
 	}
 	c.mu.Lock()
 	c.status.AppliedRevision = cfg.Revision
@@ -408,11 +423,16 @@ func leaveCmd(dir, how string) error {
 	if how != "keep" && how != "stop" {
 		return fmt.Errorf("--leave takes keep (synced targets become local) or stop (they stop being probed), not %q", how)
 	}
+	path := filepath.Join(dir, clusterFileName)
 	f, member, err := readClusterFile(dir)
+	damaged := false
 	if err != nil {
-		return err
-	}
-	if !member {
+		// Allow --leave to recover a damaged cluster.json, as the error message instructs.
+		if _, serr := os.Stat(path); serr != nil {
+			return err
+		}
+		damaged = true
+	} else if !member {
 		return errors.New("this host is not in a cluster (no " + clusterFileName + " in " + dir + ")")
 	}
 	store, err := NewStore(dir, nil)
@@ -424,12 +444,16 @@ func leaveCmd(dir, how string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(dir, clusterFileName)); err != nil {
+	if err := os.Remove(path); err != nil {
 		return err
 	}
 	verb := "kept as local targets"
 	if how == "stop" {
 		verb = "stopped (history kept)"
+	}
+	if damaged {
+		fmt.Printf("removed damaged %s; %d synced target(s) %s. Ask the leader's admin to revoke this node if it is still listed.\n", clusterFileName, n, verb)
+		return nil
 	}
 	fmt.Printf("left the cluster of %s; %d synced target(s) %s. Ask the leader's admin to revoke node %q.\n", f.Leader, n, verb, f.NodeName)
 	return nil

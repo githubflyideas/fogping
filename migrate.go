@@ -257,8 +257,16 @@ func backupBeforeUpgrade(db *sql.DB, dir string) error {
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	if v == 0 || v >= schemaVersion() {
+	if v >= schemaVersion() {
 		return nil
+	}
+	if v == 0 {
+		// A fresh database has no tables yet; a pre-1.4 database has user_version=0
+		// with existing tables and still needs a backup before upgrading.
+		var tables int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='targets'`).Scan(&tables); err != nil || tables == 0 {
+			return err
+		}
 	}
 	path := filepath.Join(dir, fmt.Sprintf("fogping.db.bak-v%d", v))
 	if _, err := os.Stat(path); err == nil {
@@ -267,10 +275,16 @@ func backupBeforeUpgrade(db *sql.DB, dir string) error {
 		log.Printf("storage: backup %s already exists; keeping it", path)
 		return nil
 	}
-	if _, err := db.Exec(`VACUUM INTO ?`, path); err != nil {
-		os.Remove(path)
+	tmp := path + ".tmp"
+	os.Remove(tmp)
+	if _, err := db.Exec(`VACUUM INTO ?`, tmp); err != nil {
+		os.Remove(tmp)
 		return fmt.Errorf("could not back up the database before upgrading it from schema %d to %d: %v\n"+
 			"  nothing was changed; free some disk space in %s and start again", v, schemaVersion(), err, dir)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return fmt.Errorf("could not finalize database backup %s: %v", path, err)
 	}
 	log.Printf("storage: backed up the database before upgrading it (schema %d to %d): %s", v, schemaVersion(), path)
 	return nil

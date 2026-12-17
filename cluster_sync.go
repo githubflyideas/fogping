@@ -52,7 +52,11 @@ func (s *Store) applyLeaderConfig(cfg leaderConfig) (applyResult, error) {
 	for _, r := range rows {
 		a.byUID[r.uid], a.byName[r.name] = r, r
 	}
-	for _, t := range a.validate(cfg.Targets) {
+	valid := a.validate(cfg.Targets)
+	if err := a.parkRenames(valid); err != nil {
+		return a.res, err
+	}
+	for _, t := range valid {
 		if err := a.apply(t); err != nil {
 			return a.res, err
 		}
@@ -101,6 +105,39 @@ func (a *syncApplier) validate(ws []wireTarget) []TargetCfg {
 	return valid
 }
 
+// parkRenames temporarily moves synced rows whose current name is wanted by
+// another target in this batch, so chained or swapped renames (B->C, A->B)
+// do not trigger false name conflicts or UNIQUE violations.
+func (a *syncApplier) parkRenames(valid []TargetCfg) error {
+	wantedNames := make(map[string]string, len(valid))
+	for _, t := range valid {
+		wantedNames[t.Name] = t.UID
+	}
+	for _, t := range valid {
+		r := a.byUID[t.UID]
+		if r == nil || r.origin != originSynced || !r.active || r.stopped || r.name == t.Name {
+			continue
+		}
+		// Only park when another existing target in this batch wants r's old name
+		// and r's new name is not already held by a local or stopped target.
+		holder, ok := wantedNames[r.name]
+		if !ok || holder == t.UID || a.byUID[holder] == nil {
+			continue
+		}
+		if o := a.byName[t.Name]; o != nil && o != r && (o.stopped || (o.active && o.origin != originSynced && !a.want[o.uid])) {
+			continue
+		}
+		parked := "\x00park:" + r.uid
+		if _, err := a.tx.Exec(`UPDATE targets SET name=? WHERE id=?`, parked, r.id); err != nil {
+			return fmt.Errorf("%q: %w", r.name, err)
+		}
+		delete(a.byName, r.name)
+		r.name = parked
+		a.byName[parked] = r
+	}
+	return nil
+}
+
 // apply places one target: on its own row (by uid), on a deleted row that
 // has its name, or on a new row; or reports it as a conflict.
 func (a *syncApplier) apply(t TargetCfg) error {
@@ -115,22 +152,28 @@ func (a *syncApplier) apply(t TargetCfg) error {
 		r = o // a deleted row under this name: reuse it and its history
 	}
 	if r == nil {
-		if _, err := a.tx.Exec(`INSERT INTO targets(uid,name,type,host,port,pace,interval_sec,options,grp,origin,active,stopped)
+		res, err := a.tx.Exec(`INSERT INTO targets(uid,name,type,host,port,pace,interval_sec,options,grp,origin,active,stopped)
 		                        VALUES(?,?,?,?,?,?,?,?,?,'synced',1,0)`,
-			t.UID, t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group); err != nil {
+			t.UID, t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group)
+		if err != nil {
 			return fmt.Errorf("%q: %w", t.Name, err)
 		}
+		id, _ := res.LastInsertId()
+		nr := &targetRow{id: id, uid: t.UID, name: t.Name, origin: originSynced, active: true}
+		a.rows = append(a.rows, nr)
+		a.byUID[nr.uid], a.byName[nr.name] = nr, nr
 		a.res.Added++
 		return nil
 	}
 	delete(a.byName, r.name)
+	delete(a.byUID, r.uid)
 	if _, err := a.tx.Exec(`UPDATE targets SET uid=?,name=?,type=?,host=?,port=?,pace=?,interval_sec=?,options=?,grp=?,
 	                          origin='synced',active=1,stopped=0 WHERE id=?`,
 		t.UID, t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group, r.id); err != nil {
 		return fmt.Errorf("%q: %w", t.Name, err)
 	}
 	r.uid, r.name, r.origin, r.active = t.UID, t.Name, originSynced, true
-	a.byName[r.name] = r
+	a.byUID[r.uid], a.byName[r.name] = r, r
 	a.res.Updated++
 	return nil
 }
@@ -238,6 +281,7 @@ func (s *Store) ResumeTarget(id int64) error {
 		}
 		return errNotStopped
 	}
+	s.reconcile.Store(true)
 	return nil
 }
 

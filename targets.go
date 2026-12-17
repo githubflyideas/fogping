@@ -119,6 +119,7 @@ func (s *Store) UpdateTarget(t TargetCfg) (TargetCfg, error) {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return t, s.whyNot(t.ID, errSynced)
 	}
+	s.reconcile.Store(true)
 	t.Origin = originLocal
 	err = s.db.QueryRow(`SELECT uid FROM targets WHERE id=?`, t.ID).Scan(&t.UID)
 	return t, err
@@ -134,13 +135,15 @@ func (s *Store) DeactivateTarget(id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return s.whyNot(id, errSynced)
 	}
+	s.reconcile.Store(true)
 	return nil
 }
 
-// TargetNames maps every known name to whether it is active. Import previews use
-// it to tell "already there" from "deleted, will be restored".
+// TargetNames maps every known name to whether it is currently held (active or
+// stopped synced). Import previews use it to tell "already there" from
+// "deleted, will be restored".
 func (s *Store) TargetNames() (map[string]bool, error) {
-	rows, err := s.db.Query(`SELECT name, active FROM targets`)
+	rows, err := s.db.Query(`SELECT name, active OR stopped FROM targets`)
 	if err != nil {
 		return nil, err
 	}

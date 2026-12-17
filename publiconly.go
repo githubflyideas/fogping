@@ -40,8 +40,13 @@ var notPublic = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),     // reserved, includes the broadcast address
 	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64: embeds an IPv4 address that is not checked
 	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2001:db8::/32"), // documentation
-	netip.MustParsePrefix("2002::/16"),     // 6to4: embeds an IPv4 address that is not checked
+	netip.MustParsePrefix("::/96"),           // deprecated IPv4-compatible IPv6
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // SIIT IPv4-translated addresses
+	netip.MustParsePrefix("100::/64"),        // discard-only (RFC 6666)
+	netip.MustParsePrefix("2001::/32"),       // Teredo: embeds an IPv4 address that is not checked
+	netip.MustParsePrefix("2001:db8::/32"),   // documentation
+	netip.MustParsePrefix("2002::/16"),       // 6to4: embeds an IPv4 address that is not checked
+	netip.MustParsePrefix("fec0::/10"),       // deprecated IPv6 site-local
 }
 
 // checkPublic returns nil when ip is a public internet address (or public-only mode is off).
