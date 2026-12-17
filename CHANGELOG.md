@@ -3,6 +3,15 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.4 - 2026-12-17
+
+- Follower dashboard targets now get unique non-zero summary IDs and
+  frontend panels are keyed by target UID, so multiple follower cards
+  render instead of overwriting one another. The cross-site comparison
+  popup stays pinned while expanded, opens by clicking/tapping a chart,
+  and closes on an outside click or Escape. When viewing a follower
+  site, the Targets page now makes clear that edits apply to this host.
+
 ## 1.8.3 - 2026-12-17
 
 - The baseline fix in 1.8.2 was not enough: the release runner had
