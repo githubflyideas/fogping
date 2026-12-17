@@ -174,9 +174,6 @@ func TestNoAds(t *testing.T) {
 			t.Errorf("static/%s: unexpected directory (ad images used to live in static/ads)", e.Name())
 			continue
 		}
-		if e.Name() == "echarts.min.js" {
-			continue // a vendored library
-		}
 		b, _ := os.ReadFile("static/" + e.Name())
 		for _, bad := range []string{"sponsor", "Sponsor", "SPONSOR", "Powered by", "/static/ads/", "loadSponsor"} {
 			if strings.Contains(string(b), bad) {
