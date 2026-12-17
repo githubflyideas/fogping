@@ -18,11 +18,13 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"syscall"
 )
 
-// publicOnly is set once at start-up, before any probe runs.
-var publicOnly bool
+// publicOnly is set once at start-up, before any probe runs. It is atomic
+// because tests toggle it while probe goroutines from other tests may read it.
+var publicOnly atomic.Bool
 
 // errNotPublic marks a target refused by public-only mode. A refused target is a probe
 // error (it could not even be tried), not packet loss.
@@ -51,7 +53,7 @@ var notPublic = []netip.Prefix{
 
 // checkPublic returns nil when ip is a public internet address (or public-only mode is off).
 func checkPublic(ip net.IP) error {
-	if !publicOnly {
+	if !publicOnly.Load() {
 		return nil
 	}
 	a, ok := netip.AddrFromSlice(ip)
