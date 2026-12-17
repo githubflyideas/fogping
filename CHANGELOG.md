@@ -3,6 +3,17 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.3 - 2026-12-17
+
+- The baseline fix in 1.8.2 was not enough: the release runner had
+  moved to Ubuntu 26.04, whose amd64v3 package variants ship a musl
+  libc compiled for x86-64-v3, so the static binary still contained
+  BMI1 instructions and died with "Illegal instruction" on baseline
+  KVM guests. The release workflow now pins ubuntu-24.04 and, before
+  publishing, builds with the release flags and runs the binary on an
+  emulated baseline CPU (qemu-x86_64 -cpu qemu64); the shipped binary
+  is checked the same way.
+
 ## 1.8.2 - 2026-12-17
 
 - Release binary is baseline x86-64 end to end: GOAMD64=v1 for the Go
