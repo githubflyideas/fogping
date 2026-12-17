@@ -3,7 +3,7 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.7.0 - 2026-12-17
 
 - New web interface, after the FOGPING design system: one column of fog
   charts (p10–p90 and p25–p75 bands, the median line, a loss strip under each
