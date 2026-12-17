@@ -799,6 +799,7 @@ const RANGES = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '30d': 259
 let range = localStorage.getItem('fp_range');
 if (!RANGES[range]) range = '6h';
 let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
+let localSummary = { targets: [], counts: {} }; // this host's summary, for the Targets page while viewing a follower
 let cfgs = [];            // GET /api/targets: interval, pace, options per target
 let sites = [];           // GET /api/sites: local host + reporting followers
 let currentSite = 0;      // 0 = local host, >0 = follower node id
@@ -1172,7 +1173,7 @@ function openPop(p) {
         const from = res.from, to = res.to;
         const models = peers.map(pr => ({
           pr,
-          m: pr.has_target && pr.series ? buildModel(pr.series, from, to, c ? c.interval_sec : 60) : null,
+          m: pr.has_target && pr.series ? buildModel(pr.series, from, to, pc ? pc.interval_sec : 60) : null,
         }));
         const sharedMax = Math.max(0,
           ...(p.model ? p.model.buckets.filter(b => b.q).map(b => b.q[4]) : []),
@@ -1292,7 +1293,7 @@ function renderAnom() {
 let editingId = 0, optValues = {};
 function renderTargets() {
   const body = $('tgtRows'); body.replaceChildren();
-  const stOf = name => (summary.targets || []).find(s => s.name === name);
+  const stOf = name => ((currentSite > 0 ? localSummary : summary).targets || []).find(s => s.name === name);
   cfgs.filter(matches).forEach(t => {
     const tr = el('tr'), sc = el('td'), s = stOf(t.name);
     sc.append(statusBadge(s ? s.status : 'nodata', s));
@@ -1722,6 +1723,7 @@ function toggleSites(open) {
 }
 function setSite(id) {
   currentSite = Number(id) || 0;
+  queue.length = 0; // pending series loads belong to the previous site
   sitesOpen = true;
   for (const p of panels.values()) { io.unobserve(p.wrap); p.wrap.remove(); }
   panels.clear();
@@ -1793,6 +1795,7 @@ async function refresh(withTargets) {
       withTargets ? loadRegistration() : Promise.resolve()]);
     if (seq !== refreshSeq || site !== currentSite) return;
     summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
+    if (site === 0) localSummary = summary;
     if (t) cfgs = t;
   } catch (e) {
     if (seq !== refreshSeq || site !== currentSite) return;
