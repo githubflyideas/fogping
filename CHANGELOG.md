@@ -5,6 +5,9 @@ file was added are described on the GitHub Releases page.
 
 ## Unreleased
 
+- Mobile layout (≤860px): the top bar keeps a flexible search field and
+  hides the probe label, and the sidebar becomes a wrapping row of nav
+  links above the content.
 - Removed the unused vendored `static/echarts.min.js` (charts are plain
   SVG and the file was no longer embedded or served). Added regression
   tests for throttle isolation, chained/swapped renames and flush
