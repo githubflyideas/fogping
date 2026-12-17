@@ -117,14 +117,16 @@ type Summary struct {
 }
 
 type summaryItem struct {
-	ID         int64  `json:"id"`
-	UID        string `json:"uid"`
-	Name       string `json:"name"`
-	Group      string `json:"group,omitempty"`
-	Type       string `json:"type"`
-	Addr       string `json:"addr"`
-	Status     string `json:"status"`
-	ProbeError string `json:"probe_error,omitempty"`
+	ID          int64  `json:"id"`
+	UID         string `json:"uid"`
+	Name        string `json:"name"`
+	Group       string `json:"group,omitempty"`
+	Type        string `json:"type"`
+	Addr        string `json:"addr"`
+	IntervalSec int    `json:"interval_sec,omitempty"`
+	Pace        string `json:"pace,omitempty"`
+	Status      string `json:"status"`
+	ProbeError  string `json:"probe_error,omitempty"`
 	// Over the window. Absent (null) when nothing was measured in it.
 	P50     *float64 `json:"p50"`
 	P95     *float64 `json:"p95"`

@@ -812,6 +812,8 @@ const detail = new Map(); // name -> { at, p50recent, base95, avail }
 let query = '';
 
 const cfgOf = name => cfgs.find(c => c.name === name);
+const probeCfgOf = it => currentSite > 0 ? (it.interval_sec ? { interval_sec: it.interval_sec, pace: it.pace || 'normal' } : null) : cfgOf(it.name);
+const detailKey = (site, it) => `${site}|${it.uid || it.name}`;
 const typeInfo = type => probeTypes.find(p => p.type === type) || { type, label: String(type || '').toUpperCase(), uses_port: false, options: [] };
 const BAD = ['down', 'loss', 'jitter'];
 const isFollower = () => cluster.role === 'follower';
@@ -1077,17 +1079,17 @@ function pump() {
   }
 }
 async function loadSeries(p) {
-  const name = p.item.name, r = range, span = RANGES[r];
+  const site = currentSite, it = p.item, name = it.name, r = range, span = RANGES[r], pk = panelKey(it);
   const to = Math.floor(Date.now() / 1000), from = to - span;
+  const pc = probeCfgOf(it);
   try {
-    const nq = currentSite > 0 ? `&node=${currentSite}` : '';
+    const nq = site > 0 ? `&node=${site}` : '';
     const d = await getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=${span / 60}${nq}`);
-    const c = cfgOf(name);
-    series.set(`${currentSite}|${name}|${r}`, { at: Date.now(), model: buildModel(d, from, to, c ? c.interval_sec : 60) });
+    series.set(`${site}|${name}|${r}`, { at: Date.now(), model: buildModel(d, from, to, pc ? pc.interval_sec : 60) });
   } catch (e) {
-    series.set(`${currentSite}|${name}|${r}`, { at: Date.now(), error: e.message });
+    series.set(`${site}|${name}|${r}`, { at: Date.now(), error: e.message });
   }
-  if (r === range && panels.get(panelKey(p.item)) === p) drawPanel(p);
+  if (site === currentSite && r === range && panels.get(pk) === p) drawPanel(p);
 }
 
 function renderDash() {
@@ -1137,7 +1139,8 @@ function openPop(p) {
   const it = p.item, st = (p.model && p.model.stats) || {}, c = cfgOf(it.name), long = RANGES[range] > 86400;
   const pop = el('div', 'fp-pop'); pop.setAttribute('role', 'group'); pop.setAttribute('aria-label', it.name);
   const topBox = el('div', 'top');
-  const d = detail.get(it.name);
+  const site = currentSite, dk = detailKey(site, it), pc = probeCfgOf(it);
+  const d = detail.get(dk);
   const mP50 = metric(T('mP50'), d ? fmtMs(d.p50recent) : '…', T('sWin', fmtMs(st.p50)));
   const mP95 = metric(T('mP95'), fmtMs(st.p95), d && isNum(d.base95) ? T('sBase', fmtMs(d.base95)) : '', it.status === 'jitter' ? 'warn' : '');
   const mJit = metric(T('mJitter'), fmtMs(st.jitter), T('sJitter'));
@@ -1231,7 +1234,7 @@ function openPop(p) {
   const kv = (k, v) => dl.append(el('dt', '', k), el('dd', '', v));
   kv(T('cAddr'), it.addr || '–');
   kv(T('cProto'), typeInfo(it.type).label);
-  if (c) kv(T('cProbe'), T('probeEvery', c.interval_sec, c.pace));
+  if (pc) kv(T('cProbe'), T('probeEvery', pc.interval_sec, pc.pace));
   kv(T('cGroup'), it.group || '–');
   kv(T('cRule'), T('rule'));
   cfgBox.append(dl);
@@ -1240,9 +1243,9 @@ function openPop(p) {
   p.wrap.append(pop); p.pop = pop; p.wrap.classList.add('open');
   hole.style.height = p.fp.offsetHeight + 'px';
   pop.style.top = -topBox.offsetHeight + 'px';
-  if (!d || Date.now() - d.at > 60000) loadDetail(it.name).then(() => {
-    const dd = detail.get(it.name);
-    if (p.pop !== pop || !dd) return;
+  if (!d || Date.now() - d.at > 60000) loadDetail(it.name, site, dk).then(() => {
+    const dd = detail.get(dk);
+    if (p.pop !== pop || site !== currentSite || !dd) return;
     mP50.querySelector('.v').textContent = fmtMs(dd.p50recent);
     mAvail.querySelector('.v').textContent = fmtPct(dd.avail);
     if (isNum(dd.base95)) mP95.querySelector('.s').textContent = T('sBase', fmtMs(dd.base95));
@@ -1250,11 +1253,12 @@ function openPop(p) {
 }
 // The hover card's numbers from outside the window: the last 5 minutes, and
 // 30 days of hourly rows for the p95 baseline and availability.
-async function loadDetail(name) {
+async function loadDetail(name, site, dk) {
   try {
+    const nq = site > 0 ? `&node=${site}` : '';
     const [recent, month] = await Promise.all([
-      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=5`),
-      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=43200`)]);
+      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=5${nq}`),
+      getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=43200${nq}`)]);
     const ms = (recent.rounds || []).flatMap(r => r.s ? r.ms || [] : []).sort((a, b) => a - b);
     let lossW = 0, nW = 0; const p95s = [];
     for (const b of month.buckets || []) {
@@ -1262,7 +1266,7 @@ async function loadDetail(name) {
       if (isNum(b.loss)) { lossW += b.loss * n; nW += n; }
       if (isNum(b.p95)) p95s.push([b.p95, n]); else if (b.q) p95s.push([b.q[2], n]);
     }
-    detail.set(name, { at: Date.now(), p50recent: quant(ms, .5), base95: wmed(p95s), avail: nW ? 100 - lossW / nW : undefined });
+    detail.set(dk, { at: Date.now(), p50recent: quant(ms, .5), base95: wmed(p95s), avail: nW ? 100 - lossW / nW : undefined });
   } catch (e) { /* the card keeps its dashes */ }
 }
 
@@ -1778,16 +1782,22 @@ window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() =
 
 // The summary orders and colours the dashboard; series load only for charts on
 // screen (or about to be), four at a time.
+let refreshSeq = 0;
 async function refresh(withTargets) {
+  const seq = ++refreshSeq, site = currentSite;
   const win = Math.min(RANGES[range], 86400) / 60;
   try {
-    const nq = currentSite > 0 ? `&node=${currentSite}` : '';
+    const nq = site > 0 ? `&node=${site}` : '';
     const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m${nq}`),
       (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster(), loadSites(),
       withTargets ? loadRegistration() : Promise.resolve()]);
+    if (seq !== refreshSeq || site !== currentSite) return;
     summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
     if (t) cfgs = t;
-  } catch (e) { summaryOK = false; }
+  } catch (e) {
+    if (seq !== refreshSeq || site !== currentSite) return;
+    summaryOK = false;
+  }
   applyRegistration();
   renderAll();
   for (const p of panels.values()) if (p.visible) enqueue(p);
