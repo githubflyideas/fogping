@@ -3,6 +3,13 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Removed the unused vendored `static/echarts.min.js` (charts are plain
+  SVG and the file was no longer embedded or served). Added regression
+  tests for throttle isolation, chained/swapped renames and flush
+  requeue.
+
 ## 1.7.1 - 2026-12-17
 
 - Cluster sync hardening: join-code and node-token throttling are separate,
