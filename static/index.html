@@ -226,11 +226,13 @@
   .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
 
   @media (max-width: 860px) {
-    .body { flex-direction:column; }
-    .side { width:100%; border-right:0; border-bottom:1px solid var(--line); padding:var(--space-2) var(--space-3); position:static; height:auto; }
-    .side nav { flex-direction:row; flex-wrap:wrap; gap:var(--space-1); }
-    .side-foot { display:none; }
-    .search { width:40vw; margin-left:0; }
+    .topbar { gap:var(--space-2); padding:0 var(--space-3); }
+    .topbar .probe, .topbar .sp { display:none; }
+    .search { flex:1; min-width:0; width:auto; margin-left:0; }
+    .shell { flex-direction:column; }
+    .side { width:100%; border-right:0; border-bottom:1px solid var(--line); padding:var(--space-2) var(--space-3);
+            position:static; height:auto; flex-direction:row; flex-wrap:wrap; gap:var(--space-1); }
+    .side .foot { display:none; }
     main { padding:var(--space-3); }
   }
 </style>
