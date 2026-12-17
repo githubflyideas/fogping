@@ -3,7 +3,7 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.8.1 - 2026-12-17
 
 - Sites move into the sidebar: the + next to Sites expands the site
   list, and picking a site shows its dashboard charts on the right
