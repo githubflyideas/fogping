@@ -3,6 +3,13 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Sites move into the sidebar: the + next to Sites expands the site
+  list, and picking a site shows its dashboard charts on the right
+  directly. The dashboard site selector is gone; the sites table
+  stays reachable at #/sites.
+
 ## 1.8.0 - 2026-12-17
 
 - Follower reporting and Sites: followers push their probe rounds to the
