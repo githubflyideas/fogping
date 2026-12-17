@@ -12,6 +12,10 @@ jobs:
         with: { fetch-depth: 0 }
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with: { go-version-file: go.mod }
+      # musl for the CGO/SQLite static link: glibc static binaries carry
+      # AVX-512 ifunc variants and crash with Illegal instruction on
+      # baseline CPUs. See .goreleaser.yaml.
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools
       - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
         with:
           version: '~> v2'
@@ -19,3 +23,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+      # Guard the baseline promise: no AVX-512 (zmm) code and no
+      # x86-64-v2/v3 ISA requirement in the shipped binary.
+      - run: |
+          bin=$(find dist -name fogping -type f | head -1)
+          test -n "$bin"
+          if objdump -d "$bin" | grep -q '%zmm'; then echo 'AVX-512 code in release binary'; exit 1; fi
+          if readelf -n "$bin" | grep -qE 'x86-64-v[23]'; then echo 'ISA level above baseline'; exit 1; fi
+          "$bin" --version
