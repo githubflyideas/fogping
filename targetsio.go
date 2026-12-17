@@ -298,9 +298,8 @@ func serveTargetsImport(w http.ResponseWriter, r *http.Request, store *Store, ru
 	}
 	if len(p.cfgs) > 0 {
 		if err := store.ImportTargets(p.cfgs); err != nil {
-			if errors.Is(err, errNameTaken) {
-				jsonErr(w, http.StatusConflict,
-					"the target list changed while importing; nothing was imported — preview again")
+			if errors.Is(err, errNameTaken) || errors.Is(err, errNameSynced) {
+				jsonErr(w, http.StatusConflict, err.Error())
 				return
 			}
 			log.Printf("targets: import failed, nothing applied: %v", err)

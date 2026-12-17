@@ -3,6 +3,30 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Cluster sync hardening: join-code and node-token throttling are separate,
+  so join guesses cannot lock out followers polling for config; a failed
+  apply or reload now forces a full re-pull instead of trusting the ETag;
+  local edits to synced targets reconcile on the next sync; chained or
+  swapped target renames in one sync no longer clash; `--leave` recovers a
+  damaged `cluster.json`.
+- Registration and branding: nil-safe license handling, install/remove hold
+  the lock across the file write, logos are fully decoded before they are
+  accepted, and logo ETags honour `If-None-Match` lists and weak validators.
+- Storage: buffered rounds are requeued (capped) when a flush fails instead
+  of being dropped; rollups seek per target; the pre-upgrade backup covers
+  pre-1.4 databases and is written atomically; SQLite runs with immediate
+  transactions and `synchronous=NORMAL` on every connection.
+- `--public-only` also refuses Teredo, discard-only, site-local and other
+  special IPv6 ranges; an HTTP target that resolves only to non-public
+  addresses is a probe error, not packet loss.
+- The unused `/static/` route is gone; only the two pages are embedded.
+  Mobile layout keeps the navigation, duration and event grouping rounding
+  is fixed, and chart loading follows range changes.
+- CI runs the full Go test suite with the race detector; the duplicate
+  Docker image workflow is removed and npm updates are tracked.
+
 ## 1.7.0 - 2026-12-17
 
 - New web interface, after the FOGPING design system: one column of fog

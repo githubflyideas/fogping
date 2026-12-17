@@ -12,9 +12,9 @@ import (
 
 func withPublicOnly(t *testing.T, on bool) {
 	t.Helper()
-	old := publicOnly
-	publicOnly = on
-	t.Cleanup(func() { publicOnly = old })
+	old := publicOnly.Load()
+	publicOnly.Store(on)
+	t.Cleanup(func() { publicOnly.Store(old) })
 }
 
 func TestCheckPublic(t *testing.T) {

@@ -47,6 +47,9 @@ func checkLogo(b []byte) (string, error) {
 	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxLogoSide || cfg.Height > maxLogoSide {
 		return "", fmt.Errorf("the logo is %d × %d pixels; at most %d a side", cfg.Width, cfg.Height, maxLogoSide)
 	}
+	if _, _, err := image.Decode(bytes.NewReader(b)); err != nil {
+		return "", errors.New("the logo image is damaged or incomplete")
+	}
 	return ct, nil
 }
 
@@ -109,20 +112,21 @@ func (a *webApp) getLogo(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if b == nil {
+	if len(b) == 0 {
 		jsonErr(w, http.StatusNotFound, "no custom logo is set")
 		return
 	}
+	tag := `"` + logoTag(b) + `"`
 	h := w.Header()
-	h.Set("Content-Type", ct)
-	h.Set("Content-Length", strconv.Itoa(len(b)))
 	h.Set("Content-Security-Policy", "default-src 'none'; "+frameOnlyCSP) // opened on its own, it runs nothing
 	h.Set("Cache-Control", "private, no-cache")
-	h.Set("ETag", `"`+logoTag(b)+`"`)
-	if r.Header.Get("If-None-Match") == `"`+logoTag(b)+`"` {
+	h.Set("ETag", tag)
+	if etagMatch(r.Header.Get("If-None-Match"), tag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
+	h.Set("Content-Type", ct)
+	h.Set("Content-Length", strconv.Itoa(len(b)))
 	w.Write(b)
 }
 
@@ -131,7 +135,7 @@ func (a *webApp) putLogo(w http.ResponseWriter, r *http.Request, _ int64) {
 		jsonErr(w, http.StatusForbidden, errNotRegistered.Error())
 		return
 	}
-	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxLogoBytes+1))
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxLogoBytes))
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		jsonErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("the logo is larger than %d KB", maxLogoBytes>>10))
@@ -151,4 +155,15 @@ func (a *webApp) putLogo(w http.ResponseWriter, r *http.Request, _ int64) {
 		return
 	}
 	a.writeBranding(w)
+}
+
+func etagMatch(header, etag string) bool {
+	for _, part := range strings.Split(header, ",") {
+		p := strings.TrimSpace(part)
+		p = strings.TrimPrefix(p, "W/")
+		if p == etag {
+			return true
+		}
+	}
+	return false
 }

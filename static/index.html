@@ -141,7 +141,7 @@
   /* FogPanel */
   .panels { display:flex; flex-direction:column; gap:var(--space-3); }
   .fp-wrap { position:relative; }
-  .fp-wrap.open { z-index:10; }
+  .fp-wrap.open { z-index:40; }
   .fp { position:relative; z-index:1; background:var(--surface-1); border:1px solid var(--line); border-radius:var(--radius-md);
         padding:12px 16px 8px; display:flex; flex-direction:column; gap:8px; }
   .fp-wrap.open .fp { border-color:transparent; }
@@ -226,7 +226,10 @@
   .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
 
   @media (max-width: 860px) {
-    .side { display:none; }
+    .body { flex-direction:column; }
+    .side { width:100%; border-right:0; border-bottom:1px solid var(--line); padding:var(--space-2) var(--space-3); position:static; height:auto; }
+    .side nav { flex-direction:row; flex-wrap:wrap; gap:var(--space-1); }
+    .side-foot { display:none; }
     .search { width:40vw; margin-left:0; }
     main { padding:var(--space-3); }
   }
@@ -691,8 +694,12 @@ const mmdd = s => { const d = new Date(s * 1000); return `${pad(d.getMonth() + 1
 function fmtDur(sec) {
   sec = Math.max(0, Math.round(sec));
   if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' min';
-  if (sec < 86400) return `${Math.floor(sec / 3600)} h ${pad(Math.round(sec % 3600 / 60))} min`;
-  return `${Math.floor(sec / 86400)} d ${Math.round(sec % 86400 / 3600)} h`;
+  if (sec < 86400) {
+    const mins = Math.round(sec / 60);
+    return `${Math.floor(mins / 60)} h ${pad(mins % 60)} min`;
+  }
+  const hrs = Math.round(sec / 3600);
+  return `${Math.floor(hrs / 24)} d ${hrs % 24} h`;
 }
 // Linear-interpolated quantile of a sorted array.
 function quant(srt, p) {
@@ -823,7 +830,8 @@ function findEvents(m) {
   let cur = null;
   bs.forEach((b, i) => {
     const k = kindOf(b);
-    if (k && cur && cur.kind === k && i - cur.last <= 2) { cur.last = i; cur.end = b.t1; cur.n++; cur.items.push(b); return; }
+    const step = Math.max(60, b.t1 - b.t0);
+    if (k && cur && cur.kind === k && i - cur.last <= 2 && b.t0 - cur.end <= step * 2.5) { cur.last = i; cur.end = b.t1; cur.n++; cur.items.push(b); return; }
     if (k) { cur = { kind: k, last: i, start: b.t0, end: b.t1, n: 1, items: [b] }; ev.push(cur); }
   });
   const bw = bs.length ? bs[0].t1 - bs[0].t0 : 0;
@@ -994,13 +1002,19 @@ function drawPanel(p) {
 
 function enqueue(p) {
   const c = series.get(`${p.item.name}|${range}`);
-  if (p.queued || (c && Date.now() - c.at < 55000)) return;
-  p.queued = true; queue.push(p); pump();
+  if (p.queuedRange === range || (c && Date.now() - c.at < 55000)) return;
+  if (p.queuedRange) { p.wantRange = range; return; }
+  p.queuedRange = range; queue.push(p); pump();
 }
 function pump() {
   while (running < 4 && queue.length) {
     const p = queue.shift(); running++;
-    loadSeries(p).finally(() => { p.queued = false; running--; pump(); });
+    loadSeries(p).finally(() => {
+      const next = p.wantRange;
+      p.queuedRange = ''; p.wantRange = ''; running--;
+      if (next && next === range && p.visible && panels.get(p.item.id) === p) enqueue(p);
+      pump();
+    });
   }
 }
 async function loadSeries(p) {
@@ -1402,7 +1416,10 @@ function applyRegistration() {
   const on = !!reg.registered;
   document.querySelector('#themeSeg [data-theme-v="dusk"]').disabled = !on;
   const tab = $('tabBranding'); tab.dataset.i18n = on ? 'tabStyle' : 'tabCoffee'; tab.textContent = T(tab.dataset.i18n);
-  if (!on && document.documentElement.dataset.theme === 'dusk') document.documentElement.dataset.theme = 'light';
+  if (!on && document.documentElement.dataset.theme === 'dusk') {
+    document.documentElement.dataset.theme = 'light';
+    try { localStorage.setItem('fp_theme', 'light'); } catch (e) {}
+  }
   const line = (id, text) => { $(id).hidden = !(on && text); $(id).textContent = on ? (text || '') : ''; };
   line('brandHead', branding.header); line('brandFoot', branding.footer);
   // The custom logo replaces the wordmark while registered.
@@ -1538,7 +1555,8 @@ const SET_TABS = ['general', 'cluster', 'registration', 'branding'];
 let route = 'dash', setTab = 'general';
 function applyRoute() {
   const [page, sub] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
-  route = ROUTES[page] || 'dash';
+  if (page === 'main') return;
+  route = Object.hasOwn(ROUTES, page) ? ROUTES[page] : 'dash';
   setTab = SET_TABS.includes(sub) ? sub : 'general';
   document.querySelectorAll('[data-page]').forEach(s => { s.hidden = s.dataset.page !== route; });
   document.querySelectorAll('[data-page="settings"] [data-tab]').forEach(e => {

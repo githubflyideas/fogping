@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -30,6 +31,8 @@ const (
 )
 
 type Store struct {
+	reconcile atomic.Bool // local edits require a full pull even at the same leader revision
+
 	mu    sync.RWMutex
 	db    *sql.DB
 	dir   string
@@ -53,10 +56,18 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 		return nil, err
 	}
 	dbPath := filepath.Join(dir, "fogping.db")
-	db, err := sql.Open("sqlite3", dbPath+"?_busy_timeout=5000")
+	// _txlock=immediate avoids SQLITE_BUSY lock-upgrade failures across pooled
+	// connections in WAL mode; _synchronous=NORMAL applies to every connection.
+	db, err := sql.Open("sqlite3", dbPath+"?_busy_timeout=5000&_txlock=immediate&_synchronous=NORMAL")
 	if err != nil {
 		return nil, err
 	}
+	ok := false
+	defer func() {
+		if !ok {
+			db.Close()
+		}
+	}()
 	// WAL lets the prober write while a long query reads; without it every probe
 	// would block on whatever chart someone has open.
 	for _, pragma := range []string{
@@ -93,6 +104,7 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 			return nil, err
 		}
 	}
+	ok = true
 	return s, nil
 }
 
@@ -238,7 +250,8 @@ func (s *Store) flushLoop(stop <-chan struct{}) {
 	}
 }
 
-// Flush writes buffered rounds in one transaction.
+// Flush writes buffered rounds in one transaction. On error, batch is put back
+// at the front of pending (capped) so transient SQLite errors do not drop rounds.
 func (s *Store) Flush() error {
 	s.wmu.Lock()
 	batch := s.pending
@@ -247,15 +260,26 @@ func (s *Store) Flush() error {
 	if len(batch) == 0 {
 		return nil
 	}
+	requeue := func(err error) error {
+		const maxPending = 4096
+		s.wmu.Lock()
+		merged := append(batch, s.pending...)
+		if len(merged) > maxPending {
+			merged = merged[len(merged)-maxPending:]
+		}
+		s.pending = merged
+		s.wmu.Unlock()
+		return err
+	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return requeue(err)
 	}
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO rounds(target_id,t,sent,recv,samples,burst,z,err)
 	                          VALUES(?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		tx.Rollback()
-		return err
+		return requeue(err)
 	}
 	for _, p := range batch {
 		b := 0
@@ -265,11 +289,14 @@ func (s *Store) Flush() error {
 		if _, err := stmt.Exec(p.id, p.r.T, p.r.S, p.r.R, packSamples(p.r.MS), b, p.r.Z, p.r.E); err != nil {
 			stmt.Close()
 			tx.Rollback()
-			return err
+			return requeue(err)
 		}
 	}
 	stmt.Close()
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return requeue(err)
+	}
+	return nil
 }
 
 // replay rebuilds one target's in-memory ring from its last 24h.
@@ -435,11 +462,24 @@ func (s *Store) Rollup(since, horizon int64) error {
 	if start < horizon {
 		start = (horizon + bucketSec - 1) / bucketSec * bucketSec
 	}
-	rows, err := s.db.Query(`SELECT target_id, t, sent, recv, samples, burst FROM rounds
-	                          WHERE t >= ? ORDER BY target_id, t`, start)
+	idRows, err := s.db.Query(`SELECT id FROM targets ORDER BY id`)
 	if err != nil {
 		return err
 	}
+	var tids []int64
+	for idRows.Next() {
+		var id int64
+		if err := idRows.Scan(&id); err != nil {
+			idRows.Close()
+			return err
+		}
+		tids = append(tids, id)
+	}
+	idRows.Close()
+	if err := idRows.Err(); err != nil {
+		return err
+	}
+
 	type agg struct {
 		id, t                int64
 		sent, recv, n, burst int
@@ -453,7 +493,8 @@ func (s *Store) Rollup(since, horizon int64) error {
 	var vals []float64 // reused: only one bucket's samples are ever held in memory
 	open := false
 	closeBucket := func() {
-		if !open {
+		if !open || cur.n == 0 {
+			open = false
 			return
 		}
 		cur.q = make([]any, len(rollupPcts))
@@ -464,41 +505,50 @@ func (s *Store) Rollup(since, horizon int64) error {
 			}
 		}
 		out = append(out, cur)
+		open = false
 	}
-	for rows.Next() {
-		var id, t int64
-		var sent, recv, burst int
-		var blob []byte
-		if err := rows.Scan(&id, &t, &sent, &recv, &blob, &burst); err != nil {
-			rows.Close()
+	// Query per target_id so SQLite seeks directly in the WITHOUT ROWID primary key (target_id, t).
+	for _, tid := range tids {
+		rows, err := s.db.Query(`SELECT t, sent, recv, samples, burst FROM rounds
+		                          WHERE target_id = ? AND t >= ? ORDER BY t`, tid, start)
+		if err != nil {
 			return err
 		}
-		if b := t / bucketSec * bucketSec; !open || id != cur.id || b != cur.t {
-			closeBucket()
-			cur, vals, open = agg{id: id, t: b}, vals[:0], true
+		for rows.Next() {
+			var t int64
+			var sent, recv, burst int
+			var blob []byte
+			if err := rows.Scan(&t, &sent, &recv, &blob, &burst); err != nil {
+				rows.Close()
+				return err
+			}
+			if sent == 0 { // a probe error, not a measurement
+				continue
+			}
+			if b := t / bucketSec * bucketSec; !open || tid != cur.id || b != cur.t {
+				closeBucket()
+				cur, vals, open = agg{id: tid, t: b}, vals[:0], true
+			}
+			cur.sent += sent
+			cur.recv += recv
+			cur.burst += burst
+			cur.n++
+			if l := 100 * float64(sent-recv) / float64(sent); l > cur.maxLoss {
+				cur.maxLoss = l
+			}
+			ms := unpackSamples(blob)
+			if j, ok := roundJitter(ms); ok {
+				cur.jitSum += j
+				cur.jitN++
+			}
+			vals = append(vals, ms...)
 		}
-		if sent == 0 { // a probe error, not a measurement
-			continue
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
 		}
-		cur.sent += sent
-		cur.recv += recv
-		cur.burst += burst
-		cur.n++
-		if l := 100 * float64(sent-recv) / float64(sent); l > cur.maxLoss {
-			cur.maxLoss = l
-		}
-		ms := unpackSamples(blob)
-		if j, ok := roundJitter(ms); ok {
-			cur.jitSum += j
-			cur.jitN++
-		}
-		vals = append(vals, ms...)
+		closeBucket()
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	closeBucket()
 	if len(out) == 0 {
 		return nil
 	}

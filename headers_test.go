@@ -116,8 +116,8 @@ func TestSecurityHeadersEverywhere(t *testing.T) {
 		{"GET", "/api/version", "", "", 200},
 		{"GET", "/api/targets/export", "", tok, 200},
 		{"POST", "/api/targets", `{"name":"t1","type":"tcp","host":"127.0.0.1","port":1,"interval_sec":3600}`, tok, 200},
-		{"GET", "/static/echarts.min.js", "", "", 200},
-		{"GET", "/static/nope.js", "", "", 404},
+		{"GET", "/static/", "", "", 404},
+		{"GET", "/static/echarts.min.js", "", "", 404},
 		{"GET", "/nope", "", "", 404},
 	}
 	for _, c := range cases {

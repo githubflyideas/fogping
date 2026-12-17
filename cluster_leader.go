@@ -290,7 +290,7 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := loginClientKey(r)
-	if wait, ok := a.clusterThrottle.begin(key); !ok {
+	if wait, ok := a.joinThrottle.begin(key); !ok {
 		w.Header().Set("Retry-After", retryAfter(wait))
 		jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
 		return
@@ -305,22 +305,22 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 	})
 	switch {
 	case errors.Is(err, errBadCode):
-		a.clusterThrottle.fail(key)
+		a.joinThrottle.fail(key)
 		log.Printf("cluster: refused a join from %s: %v", r.RemoteAddr, err)
 		jsonErr(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, errNodeName):
-		a.clusterThrottle.success(key)
+		a.joinThrottle.success(key)
 		jsonErr(w, http.StatusConflict, err.Error())
 	case errors.Is(err, errNodeLimit):
-		a.clusterThrottle.success(key)
+		a.joinThrottle.success(key)
 		log.Printf("cluster: refused node %q from %s: %v", name, r.RemoteAddr, err)
 		jsonErr(w, http.StatusForbidden, err.Error())
 	case err != nil:
-		a.clusterThrottle.success(key)
+		a.joinThrottle.success(key)
 		log.Printf("cluster: join: %v", err)
 		jsonErr(w, http.StatusInternalServerError, err.Error())
 	default:
-		a.clusterThrottle.success(key)
+		a.joinThrottle.success(key)
 		log.Printf("cluster: node %q joined from %s", name, r.RemoteAddr)
 		writeJSON(w, map[string]any{"node_id": id, "node_name": name, "token": token})
 	}
@@ -333,22 +333,21 @@ func (a *webApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if !a.leaderOnly(w) {
 		return
 	}
-	key := loginClientKey(r)
-	if wait, ok := a.clusterThrottle.begin(key); !ok {
-		w.Header().Set("Retry-After", retryAfter(wait))
-		jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
-		return
-	}
 	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	node, ok := a.store.nodeByToken(tok)
 	if !isBearer || !ok {
-		if lock := a.clusterThrottle.fail(key); lock > 0 {
+		key := loginClientKey(r)
+		if wait, allowed := a.configThrottle.begin(key); !allowed {
+			w.Header().Set("Retry-After", retryAfter(wait))
+			jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
+			return
+		}
+		if lock := a.configThrottle.fail(key); lock > 0 {
 			log.Printf("cluster: bad node token from %s; address locked for %v", r.RemoteAddr, lock)
 		}
 		jsonErr(w, http.StatusUnauthorized, "node token is not valid (revoked, or never issued here)")
 		return
 	}
-	a.clusterThrottle.success(key)
 	applied, _ := strconv.ParseInt(r.Header.Get(hdrAppliedRevision), 10, 64)
 	ver := r.Header.Get(hdrVersion)
 	if len(ver) > 40 {

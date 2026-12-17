@@ -81,7 +81,7 @@ func main() {
 
 	st, problems := prepare(startFlags{days: *days, localOnly: *localOnly, edit: *edit, zabbix: *zabbix, probe: *probes, publicOnly: *public},
 		append(authArgs, flag.Args()...), os.Getenv)
-	publicOnly = st.publicOnly
+	publicOnly.Store(st.publicOnly)
 	if *check {
 		os.Exit(runCheck(os.Stdout, st, problems))
 	}

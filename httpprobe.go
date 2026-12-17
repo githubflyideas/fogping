@@ -182,6 +182,8 @@ func httpRound(ctx context.Context, t TargetCfg, packets int, gap, timeout time.
 			r.MS = append(r.MS, ms)
 		case ctx.Err() != nil:
 			return r, ctx.Err() // stopped mid-round: the caller drops the round
+		case errors.Is(err, errNotPublic):
+			return r, err
 		case errors.As(err, &dns):
 			// A name that does not resolve says nothing about the service: it is a
 			// round that could not be measured (like a tcp target's lookup failure),

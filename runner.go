@@ -10,11 +10,12 @@ import (
 // goes through Reload, which diffs the DB against what is
 // running. One mutex, one writer path; the web handlers only read snapshots.
 type Runner struct {
-	mu    sync.Mutex
-	probe ProbeCfg
-	store *Store
-	det   *Detector
-	live  map[int64]liveTarget
+	reloadMu sync.Mutex
+	mu       sync.Mutex
+	probe    ProbeCfg
+	store    *Store
+	det      *Detector
+	live     map[int64]liveTarget
 }
 
 type liveTarget struct {
@@ -28,6 +29,8 @@ func NewRunner(p ProbeCfg, s *Store, d *Detector) *Runner {
 
 // Reload re-reads active targets from the DB and applies the difference.
 func (r *Runner) Reload() error {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
 	ts, err := r.store.ActiveTargets()
 	if err != nil {
 		return err

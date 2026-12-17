@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-//go:embed static
+//go:embed static/index.html static/login.html
 var staticFS embed.FS
 
 // loginFailDelay is paid by every wrong password before the answer goes out.
@@ -80,9 +80,10 @@ type webApp struct {
 	users    map[string]string
 	sess     *sessions
 	throttle *loginThrottle
-	// clusterThrottle counts wrong join codes and node tokens per address, apart
-	// from logins, so followers polling do not lock out a person.
-	clusterThrottle *loginThrottle
+	// joinThrottle and configThrottle are kept separate so unauthenticated join
+	// guesses cannot lock out legitimate followers polling /api/cluster/config.
+	joinThrottle   *loginThrottle
+	configThrottle *loginThrottle
 }
 
 func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) http.Handler {
@@ -93,7 +94,8 @@ func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) htt
 // which pattern serves a request.
 func buildMux(cfg *Config, store *Store, run *Runner, users map[string]string) *http.ServeMux {
 	a := &webApp{cfg: cfg, store: store, run: run, users: users,
-		sess: &sessions{m: map[string]time.Time{}}, throttle: newLoginThrottle(), clusterThrottle: newLoginThrottle()}
+		sess: &sessions{m: map[string]time.Time{}}, throttle: newLoginThrottle(),
+		joinThrottle: newLoginThrottle(), configThrottle: newLoginThrottle()}
 	mux := http.NewServeMux()
 	a.registerPages(mux)
 	a.registerAuth(mux)
@@ -154,7 +156,6 @@ func (a *webApp) registerPages(mux *http.ServeMux) {
 		index(w, r)
 	})
 	mux.HandleFunc("GET /login", page("login.html"))
-	mux.Handle("GET /static/", http.FileServer(http.FS(staticFS)))
 }
 
 func (a *webApp) registerAuth(mux *http.ServeMux) {
