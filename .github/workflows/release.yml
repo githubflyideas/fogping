@@ -23,11 +23,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
-      # Guard the baseline promise: no AVX-512 (zmm) code and no
-      # x86-64-v2/v3 ISA requirement in the shipped binary.
+      # Guard the baseline promise: no x86-64-v2/v3 ISA requirement in
+      # the shipped binary. (Go's runtime-dispatched AVX code is fine;
+      # it is CPUID-gated. The glibc static link's ISA note was not.)
       - run: |
           bin=$(find dist -name fogping -type f | head -1)
           test -n "$bin"
-          if objdump -d "$bin" | grep -q '%zmm'; then echo 'AVX-512 code in release binary'; exit 1; fi
           if readelf -n "$bin" | grep -qE 'x86-64-v[23]'; then echo 'ISA level above baseline'; exit 1; fi
           "$bin" --version
