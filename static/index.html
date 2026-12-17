@@ -9,7 +9,9 @@
   // Theme before first paint, so a dark-theme user never sees a light flash.
   (function () {
     var t = localStorage.getItem('fp_theme');
-    document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light';
+    // dusk is the registered theme; the page drops it once it learns this
+    // instance is not registered.
+    document.documentElement.dataset.theme = t === 'dark' || t === 'dusk' ? t : 'light';
   })();
 </script>
 <style>
@@ -35,6 +37,18 @@
     --ok:#4cc38a; --warn-text:#f0b44c; --warn-bg:#33270d; --crit-text:#ff8a7a; --crit-bg:#3b1613;
     --loss-1:#5e5022; --loss-2:#94691f; --loss-3:#f26b3f; --loss-4:#ff9d8c;
     --down:#e5eaed; --shadow-popover:0 4px 16px rgba(0,0,0,0.55);
+  }
+  /* Dusk: the registered extra theme. Slate surfaces, a copper signal; the
+     state colours keep their meanings and stay apart from the signal. */
+  [data-theme="dusk"] {
+    --surface-0:#1b1f2a; --surface-1:#232836; --surface-2:#2c3242;
+    --line:#363d4f; --grid:#2a3040; --control-border:#7a8296;
+    --ink:#ece8df; --ink-muted:#aaa79f;
+    --signal:#d99a5b; --signal-text:#e8b27c; --on-signal:#1b1f2a; --signal-soft:#47372a;
+    --fog-outer:#d99a5b26; --fog-inner:#d99a5b5c; --focus:#e8b27c;
+    --ok:#7cc79a; --warn-text:#e6d36a; --warn-bg:#38341a; --crit-text:#ff8f86; --crit-bg:#3f1d22;
+    --loss-1:#5a5428; --loss-2:#a07b2a; --loss-3:#ec7357; --loss-4:#ffa094;
+    --down:#ece8df; --shadow-popover:0 4px 16px rgba(0,0,0,0.5);
   }
   :root {
     --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-6:24px; --space-8:32px;
@@ -66,8 +80,10 @@
   .btn.primary { background:var(--signal); border-color:var(--signal); color:var(--on-signal); }
   .btn.danger { color:var(--crit-text); }
   .btn:disabled { opacity:.5; cursor:default; }
+  .seg button:disabled { opacity:.45; cursor:not-allowed; }
   .field { height:var(--row-height); padding:0 8px; background:var(--surface-1); border:1px solid var(--control-border);
            border-radius:var(--radius-md); font-size:13px; }
+  .field:disabled { background:var(--surface-2); color:var(--ink-muted); cursor:not-allowed; }
   .field:focus { outline:none; border-color:var(--focus); box-shadow:0 0 0 1px var(--focus); }
   .seg { display:inline-flex; border:1px solid var(--control-border); border-radius:var(--radius-md); overflow:hidden; }
   .seg button { border:0; background:var(--surface-1); padding:0 10px; height:26px; cursor:pointer;
@@ -78,6 +94,9 @@
   /* Top bar */
   .topbar { position:sticky; top:0; z-index:30; height:var(--topbar-height); display:flex; align-items:center;
             gap:var(--space-4); padding:0 var(--space-4); background:var(--surface-1); border-bottom:1px solid var(--line); }
+  .brand-logo { display:block; max-height:24px; max-width:200px; object-fit:contain; }
+  .logo-prev { display:flex; align-items:center; min-height:40px; padding:8px 12px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--surface-2); min-width:200px; }
+  .logo-prev img { max-height:32px; max-width:240px; }
   .wordmark { font-size:16px; font-weight:700; letter-spacing:.04em; color:var(--ink); line-height:1; }
   .probe { font-family:var(--font-mono); font-size:12px; color:var(--ink-muted); }
   .search { width:min(320px, 32vw); margin-left:var(--space-4); }
@@ -194,6 +213,14 @@
   .tag { display:inline-block; font-size:11px; line-height:16px; padding:0 6px; border-radius:var(--radius-sm); border:1px solid var(--line); color:var(--ink-muted); white-space:nowrap; }
   .tag.synced { color:var(--signal-text); border-color:currentColor; }
   .code-out { margin-top:var(--space-3); }
+  .brand-line { color:var(--ink-muted); font-size:13px; margin-bottom:var(--space-4); overflow-wrap:anywhere; }
+  .brand-line.foot { margin:var(--space-6) 0 0; padding-top:var(--space-3); border-top:1px solid var(--line); font-size:12px; }
+  #regKey { width:100%; height:auto; padding:6px 8px; resize:vertical; font-size:12px; line-height:18px; }
+  .tabs { display:flex; gap:var(--space-4); border-bottom:1px solid var(--line); margin:0 0 var(--space-4); }
+  .tabs a { color:var(--ink-muted); text-decoration:none; font-size:13px; padding:0 0 6px; margin-bottom:-1px; border-bottom:2px solid transparent; }
+  .tabs a:hover { color:var(--ink); }
+  .tabs a[aria-current="page"] { color:var(--ink); border-bottom-color:var(--signal); }
+  .locked { color:var(--ink-muted); font-size:12px; margin:0 0 var(--space-3); }
   .code-out pre { background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
   #codeForm label { font-size:12px; color:var(--ink-muted); }
   .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
@@ -208,7 +235,8 @@
 <body>
 <a class="skip" href="#main" data-i18n="skip">Skip to content</a>
 <header class="topbar">
-  <span class="wordmark">FOGPING</span>
+  <span class="wordmark" id="wordmark">FOGPING</span>
+  <img class="brand-logo" id="brandLogo" alt="" hidden>
   <span class="probe">fogping <span id="ver"></span></span>
   <label class="sr-only" for="q" data-i18n="search">Search</label>
   <input class="field search" id="q" type="search" autocomplete="off" data-i18n-ph="searchPh" placeholder="Search targets">
@@ -236,6 +264,8 @@
   </nav>
 
   <main id="main" tabindex="-1">
+    <!-- The registered custom header and footer: plain text, set in Settings. -->
+    <p class="brand-line" id="brandHead" hidden></p>
     <!-- Dashboard: one column of fog charts, worst first, like SmokePing. -->
     <section data-page="dash">
       <div class="head">
@@ -335,25 +365,80 @@
     <!-- Settings: this browser's view, and what the server runs with. -->
     <section data-page="settings" hidden>
       <div class="head"><div><h1 data-i18n="navSettings">Settings</h1></div></div>
-      <div class="card">
+      <!-- Tabs. The last one is "Buy me a coffee" until the
+           installation is registered, then "Style and branding". -->
+      <nav class="tabs" id="setTabs" aria-label="Settings">
+        <a href="#/settings/general" data-tab="general" data-i18n="tabGeneral">General</a>
+        <a href="#/settings/cluster" data-tab="cluster" data-i18n="clTitle">Cluster</a>
+        <a href="#/settings/registration" data-tab="registration" data-i18n="regTitle">Registration</a>
+        <a href="#/settings/branding" data-tab="branding" id="tabBranding" data-i18n="tabCoffee">Buy me a coffee</a>
+      </nav>
+      <div class="card" data-tab="general">
         <h2 data-i18n="setView">This browser</h2>
         <div class="set">
-          <span data-i18n="setTheme">Theme</span>
-          <div class="seg" id="themeSeg" role="group" data-i18n-label="setTheme" aria-label="Theme">
-            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button>
-          </div>
           <label for="lang2" data-i18n="language">Language</label>
           <select class="field" id="lang2" style="width:160px">
             <option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option>
           </select>
         </div>
       </div>
-      <div class="card">
+      <div class="card" data-tab="general">
         <h2 data-i18n="setServer">This fogping</h2>
         <dl class="kv" id="srvInfo"></dl>
         <p class="hint" style="margin-top:12px" data-i18n="recordOnly"></p>
       </div>
-      <div class="card" id="clusterCard">
+      <div class="card" id="regCard" data-tab="registration">
+        <h2 data-i18n="regTitle">Registration</h2>
+        <dl class="kv" id="regInfo"></dl>
+        <p class="hint" id="regHint" style="margin-top:12px"></p>
+        <form id="regForm" autocomplete="off" hidden style="margin-top:12px">
+          <label class="sr-only" for="regKey" data-i18n="regKeyLabel">Registration key</label>
+          <textarea class="field mono" id="regKey" rows="3" spellcheck="false" data-i18n-ph="regKeyPh" placeholder="FPK1.…"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="btn primary" type="submit" id="regInstall" data-i18n="regInstall">Register</button>
+            <button class="btn" type="button" id="regReplace" hidden data-i18n="regReplace">Replace the key…</button>
+            <button class="btn danger" type="button" id="regRemove" hidden data-i18n="regRemove">Remove the key</button>
+            <span class="err" id="regErr" role="alert"></span>
+          </div>
+        </form>
+      </div>
+      <div class="card" data-tab="branding">
+        <h2 data-i18n="styleTitle">Page style</h2>
+        <p class="locked" id="styleLocked" data-i18n="styleLocked"></p>
+        <div class="set">
+          <span data-i18n="setTheme">Theme</span>
+          <div class="seg" id="themeSeg" role="group" data-i18n-label="setTheme" aria-label="Theme">
+            <button type="button" data-theme-v="light" data-i18n="themeLight">Light</button><button type="button" data-theme-v="dark" data-i18n="themeDark">Dark</button><button type="button" data-theme-v="dusk" data-i18n="themeDusk">Dusk</button>
+          </div>
+        </div>
+        <p class="hint" style="margin-top:12px" data-i18n="styleHint"></p>
+      </div>
+      <div class="card" id="logoCard" data-tab="branding">
+        <h2 data-i18n="logoTitle">Logo</h2>
+        <p class="locked" id="logoLocked" data-i18n="logoLocked"></p>
+        <p class="hint" data-i18n="logoHint"></p>
+        <div class="row" style="margin-top:12px">
+          <div class="logo-prev" id="logoPrev"></div>
+          <input type="file" id="logoFile" accept="image/png,image/jpeg,image/gif" hidden>
+          <button class="btn" type="button" id="logoUpload" data-i18n="logoUpload">Upload</button>
+          <button class="btn danger" type="button" id="logoRemove" data-i18n="logoRemove">Remove</button>
+          <span class="err" id="logoErr" role="alert"></span>
+        </div>
+      </div>
+      <div class="card" id="brandCard" data-tab="branding">
+        <h2 data-i18n="brandTitle">Header and footer</h2>
+        <p class="locked" id="brandLocked" data-i18n="brandLocked"></p>
+        <p class="hint" data-i18n="brandHint"></p>
+        <form class="set" id="brandForm" autocomplete="off" style="margin-top:12px">
+          <label for="bHead" data-i18n="brandHead">Header</label>
+          <input class="field" id="bHead" maxlength="120" style="width:100%">
+          <label for="bFoot" data-i18n="brandFoot">Footer</label>
+          <input class="field" id="bFoot" maxlength="240" style="width:100%">
+          <span></span>
+          <div class="row"><button class="btn primary" type="submit" data-i18n="save">Save</button><span class="err" id="brandErr" role="alert"></span><span class="ok-msg" id="brandOk" role="status"></span></div>
+        </form>
+      </div>
+      <div class="card" id="clusterCard" data-tab="cluster">
         <h2 data-i18n="clTitle">Cluster</h2>
         <dl class="kv" id="clInfo"></dl>
         <p class="hint" id="clHint" style="margin-top:12px"></p>
@@ -377,6 +462,7 @@
         </div>
       </div>
     </section>
+    <p class="brand-line foot" id="brandFoot" hidden></p>
   </main>
 </div>
 
@@ -394,55 +480,70 @@ const DICT = {
     run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navAnom: '异常', navSettings: '设置',
     footTargets: '目标', footRetention: '保留', days: '{0} 天', range: '时间范围', lgMedian: '中位数', lgLoss: '丢包',
     dashSum: '{0} 个目标 · 过去 {1} · 更新于 {2}', dashSumAnom: '{0} 个目标，{3} 个异常 · 过去 {1} · 更新于 {2}',
-    noTargets: '还没有目标。', noTargetsEdit: '还没有目标，去「目标」页添加。', noMatch: '没有匹配「{0}」的目标。',
+    noTargets: '暂无目标。', noTargetsEdit: '暂无目标。请在「目标」页添加。', noMatch: '无匹配「{0}」的目标。',
     st_ok: '正常', st_jitter: '抖动', st_loss: '丢包', st_down: '不可达', st_nodata: '无数据', probeErr: '无法探测',
-    loading: '读取中', noData: '这段时间没有数据', unreachable: '无回复 · 不可达', fetchFail: '读取失败：{0}',
+    loading: '加载中', noData: '该时段无数据', unreachable: '无响应 · 不可达', fetchFail: '读取失败：{0}',
     chartLabel: '{0} 过去 {1} 延迟分布',
     mP50: 'p50 · 最近 5 分钟', mP95: 'p95', mJitter: '抖动', mLoss: '丢包', mAvail: '可用率 · 30 天',
-    sWin: '本时段 {0}', sBase: '基线 {0} · 30 天', sJitter: '相邻回复平均差', sBursts: '{0} 次突发', sAvail: '按送达的包计',
-    edit: '编辑', events: '异常事件', config: '探测配置', noEvents: '这段时间没有异常。',
+    sWin: '本时段 {0}', sBase: '基线 {0} · 30 天', sJitter: '相邻响应的平均差值', sBursts: '{0} 次突发', sAvail: '按送达的包计',
+    edit: '编辑', events: '异常事件', config: '探测配置', noEvents: '该时段无异常。',
     colStart: '开始', colStatus: '状态', colWhat: '现象', colDur: '持续', ongoing: '进行中',
     evLoss: '连续 {0} 个周期丢包，最高 {1}%', evLossNow: '连续 {0} 个周期丢包，最高 {1}%，当前 {2}%',
-    evDown: '连续 {0} 个周期无回复', evJitter: 'p50 {0}，超出基线 {1}σ',
+    evDown: '连续 {0} 个周期无响应', evJitter: 'p50 {0}，超出基线 {1}σ',
     cAddr: '地址', cProto: '协议', cProbe: '探测', cGroup: '分组', cRule: '异常规则',
-    probeEvery: '每 {0} s · {1}', rule: '最近一轮无回复 = 不可达；连续 3 轮丢包 = 丢包；p95 或抖动超出 4 小时基线 3.5σ = 抖动',
-    anomSum: '当前处于异常状态的目标。FOGPING 只记录、不报警。', anomNone: '现在所有目标都正常。',
+    probeEvery: '每 {0} s · {1}', rule: '最近一轮无响应：不可达；连续 3 轮丢包：丢包；p95 或抖动超出 4 小时基线 3.5σ：抖动',
+    anomSum: '当前处于异常状态的目标。FOGPING 仅记录，不告警。', anomNone: '所有目标运行正常。',
     colTarget: '目标', colAddr: '地址', colLoss: '丢包', colBursts: '突发', colName: '名称', colType: '协议', colGroup: '分组', colInterval: '间隔',
-    tgtSum: '{0} 个目标', export: '导出', import: '导入…', readOnly: '只读：以 --edit 启动 fogping 后才能增删改目标。',
+    tgtSum: '{0} 个目标', export: '导出', import: '导入…', readOnly: '只读模式：以 --edit 启动后方可增删改目标。',
     phHost: '主机或 IP', phPort: '端口', phName: '名称（可选）', phGroup: '分组（可选）', phPace: '节奏', phIv: '间隔秒数（优先于节奏）', phIvShort: '间隔 (s)',
     optional: '（可选）', add: '添加', save: '保存', cancel: '取消', del: '删除', fromPace: '（节奏）',
-    confirmDel: '停止探测「{0}」？\n历史数据会保留，用同名重新添加后会接上。',
-    dropHint: '也可以把 .json 文件拖到这张卡片上导入。',
-    ieWarn: '导入后本机会探测下面列出的每个地址。只导入你信任的文件。', ieAdd: '{0} 个新增', ieSkip: '{0} 个跳过', ieInvalid: '{0} 个无效',
-    ieStAdd: '+ 新增', ieStSkip: '跳过', ieStInvalid: '✕ 无效', ieRestore: '会接上同名已删除目标的历史', ieExists: '已有同名目标', ieDupe: '文件里前面已有同名',
-    ieConfirm: '导入 {0} 个目标', ieNothing: '没有可导入的', ieTooBig: '文件超过 1 MB。', ieFailed: '导入失败：', ieDone: '已导入 {0} 个目标。',
-    setView: '本浏览器', setTheme: '主题', themeLight: '浅色', themeDark: '深色', setServer: '这台 fogping',
+    confirmDel: '停止探测「{0}」？\n历史数据将保留；以同名重新添加后自动续接。',
+    dropHint: '支持将 .json 文件拖入此卡片导入。',
+    ieWarn: '导入后，本机将探测下列全部地址。请仅导入可信来源的文件。', ieAdd: '{0} 个新增', ieSkip: '{0} 个跳过', ieInvalid: '{0} 个无效',
+    ieStAdd: '+ 新增', ieStSkip: '跳过', ieStInvalid: '✕ 无效', ieRestore: '将续接同名已删除目标的历史', ieExists: '已有同名目标', ieDupe: '文件中已有同名条目',
+    ieConfirm: '导入 {0} 个目标', ieNothing: '无可导入项', ieTooBig: '文件超过 1 MB。', ieFailed: '导入失败：', ieDone: '已导入 {0} 个目标。',
+    setView: '本浏览器', setTheme: '主题', themeLight: '浅色', themeDark: '深色', setServer: '本实例',
     sVersion: '版本', sRetention: '数据保留', sRaw: '原始样本保留', sEditable: '可编辑目标', yes: '是', no: '否（只读）',
     colOrigin: '来源', oSynced: '主节点', oLocal: '本机', pause: '暂停探测', saveLocal: '另存为本机', resume: '恢复',
-    confirmStop: '只在这台机器上暂停探测「{0}」？\n主节点和其他节点照常探测；恢复后按主节点当前的设置继续。',
-    saveLocalHint: '已填入「{0}」的设置。改个名字添加为本机目标，再暂停主节点同步来的那一个。',
-    stoppedTitle: '本机暂停的目标', stoppedHint: '这些目标来自主节点，只在本机暂停。主节点对它们的修改，恢复后才生效。',
-    clashTitle: '未在本机生效的目标', clashHint: '主节点的这些目标没有在本机探测。同名时以本机目标为准；改掉任一边的名字，下次同步即生效。',
+    confirmStop: '仅在本机暂停探测「{0}」？\n主节点及其他节点不受影响；恢复后沿用主节点的当前配置。',
+    saveLocalHint: '已填入「{0}」的配置。请改名后添加为本机目标，再暂停同步自主节点的原目标。',
+    stoppedTitle: '本机暂停的目标', stoppedHint: '以下目标来自主节点，仅在本机暂停。主节点的变更将在恢复后生效。',
+    clashTitle: '未在本机生效的目标', clashHint: '以下主节点目标未在本机生效。同名时以本机目标为准；任一方改名后，于下次同步时生效。',
     clTitle: '集群', clRole: '角色', rStandalone: '单机', rLeader: '主节点', rFollower: '从节点',
     clRevision: '配置版本', clNodes: '节点', clNodesOf: '{0} / {1}（含主节点）', clLeader: '主节点', clName: '节点名',
     clApplied: '已应用版本', clSync: '最近同步', clError: '同步错误', never: '从未', ago: '{0} 前',
-    clHintStandalone: '单机运行。以 --leader 启动即成为集群主节点，其他 fogping 用 --join 加入，详见 docs/CLUSTER.md。',
-    clHintLeader: '未注册时集群最多 {0} 个节点（含主节点）：第 {1} 个加入会被拒绝，已在集群里的节点不受影响。',
-    clHintFollower: '同步来的目标只能在本机暂停，不能修改。离开集群：fogping --leave=keep（转为本机目标）或 --leave=stop（停止探测）。',
+    clHintStandalone: '单机模式。以 --leader 启动即成为集群主节点，其他实例通过 --join 加入。详见 docs/CLUSTER.md。',
+    clHintLeader: '未注册时，集群上限为 {0} 个节点（含主节点）。第 {1} 个节点的加入请求将被拒绝，已加入的节点不受影响。',
+    clHintFollower: '同步目标仅可在本机暂停，不可修改。退出集群：fogping --leave=keep（转为本机目标）或 --leave=stop（停止探测）。',
     colNode: '节点', colVersion: '版本', colSeen: '最近联系', colConfig: '配置', upToDate: '最新', behind: '落后 · 版本 {0}',
-    revoked: '已吊销', revoke: '吊销', confirmRevoke: '吊销节点「{0}」？\n它的令牌立即失效，它会继续探测最后拿到的配置。',
-    clash_local: '本机已有同名目标', clash_synced: '另一个同步来的目标用了这个名字', clash_stopped: '这个名字属于本机暂停的目标', clash_deleted: '这个名字属于本机已删除的目标',
+    revoked: '已吊销', revoke: '吊销', confirmRevoke: '吊销节点「{0}」？\n其令牌立即失效；该节点将继续按最后获取的配置探测。',
+    clash_local: '本机存在同名目标', clash_synced: '与另一同步目标重名', clash_stopped: '与本机已暂停的目标重名', clash_deleted: '与本机已删除的目标重名',
     waiting: '等待首次同步', justNow: '刚刚',
     codeTTL: '有效期', codeUses: '可加入次数', codeMake: '生成加入码',
-    codeOnce: '加入码只显示这一次，{0} 前有效，可加入 {1} 次。在要加入的机器上运行：',
-    recordOnly: 'FOGPING 只在界面和日志里记录异常，不发通知。需要报警时由 Zabbix 拉取数据去做。',
+    codeOnce: '加入码仅显示一次，有效期至 {0}，可用 {1} 次。请在待加入的主机上执行：',
+    themeDusk: '暮色', tabGeneral: '常规', tabCoffee: 'Buy me a coffee', tabStyle: '样式与品牌',
+    styleTitle: '界面样式', styleHint: '主题仅保存在当前浏览器。', styleLocked: '「暮色」主题为注册版功能。',
+    brandLocked: '自定义页眉与页脚为注册版功能。',
+    logoTitle: 'Logo', logoHint: '替换顶栏的 FOGPING 字标。支持 PNG、JPEG、GIF，不超过 256 KB；建议高度 48 像素。',
+    logoLocked: '自定义 Logo 为注册版功能；未注册时显示 FOGPING 字标。', logoNone: '未设置（FOGPING 字标）',
+    logoUpload: '上传', logoRemove: '删除', logoBig: '文件超过 256 KB。',
+    regTitle: '注册', regStatus: '状态', regNone: '未注册', regActive: '已注册', regExpiredS: '已过期', regTo: '授权给',
+    regNodes: '集群节点上限', regId: '注册号', regExpires: '有效期至', regNever: '长期有效', regProblem: '问题',
+    regHint: '注册版提供：超过 3 个节点的集群、「暮色」主题、自定义 Logo 与页眉页脚；「Buy me a coffee」标签页随之更名为「样式与品牌」。单机使用无需注册。',
+    regUnavailable: '此版本未内置注册公钥，无法注册。',
+    regKeyLabel: '注册号', regKeyPh: '粘贴注册号（以 FPK1. 开头的单行文本）', regInstall: '注册', regRemove: '移除注册号',
+    regConfirmRemove: '移除注册号？\n已加入的节点照常运行；新节点按未注册上限（3 个）计算；「暮色」主题、自定义 Logo 与页眉页脚将停用。',
+    regReplace: '更换注册号…', clHintLeaderReg: '注册号授权集群最多 {0} 个节点（含主节点）。',
+    regDone: '已授权给 {0}。',
+    brandTitle: '页眉与页脚', brandHint: '以纯文本显示于每个页面的顶部与底部。', brandHead: '页眉', brandFoot: '页脚', brandSaved: '已保存。',
+    recordOnly: 'FOGPING 仅在界面与日志中记录异常，不发送通知。告警请由 Zabbix 拉取数据实现。',
   },
   ja: {
     skip: '本文へ移動', search: '検索', searchPh: 'ターゲット・アドレス・グループを検索', language: '表示言語',
     run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navAnom: '異常', navSettings: '設定',
     footTargets: 'ターゲット', footRetention: '保存', days: '{0} 日', range: '期間', lgMedian: '中央値', lgLoss: 'ロス',
     dashSum: '{0} ターゲット · 直近 {1} · {2} 更新', dashSumAnom: '{0} ターゲット、異常 {3} · 直近 {1} · {2} 更新',
-    noTargets: 'ターゲットはまだありません。', noTargetsEdit: 'ターゲットはまだありません。「ターゲット」で追加できます。', noMatch: '「{0}」に一致するターゲットはありません。',
+    noTargets: 'ターゲットはまだありません。', noTargetsEdit: 'ターゲットがありません。「ターゲット」ページで追加してください。', noMatch: '「{0}」に一致するターゲットはありません。',
     st_ok: '正常', st_jitter: '揺らぎ', st_loss: 'ロス', st_down: '到達不能', st_nodata: 'データなし', probeErr: '計測できません',
     loading: '読み込み中', noData: 'この期間のデータはありません', unreachable: '応答なし · 到達不能', fetchFail: '読み込みに失敗しました：{0}',
     chartLabel: '{0} 直近 {1} の遅延分布',
@@ -464,7 +565,7 @@ const DICT = {
     ieWarn: 'インポートすると、このホストが下の各アドレスを計測します。信頼できるファイルだけをインポートしてください。', ieAdd: '追加 {0}', ieSkip: 'スキップ {0}', ieInvalid: '無効 {0}',
     ieStAdd: '+ 追加', ieStSkip: 'スキップ', ieStInvalid: '✕ 無効', ieRestore: '削除済みの同名ターゲットの履歴を引き継ぎます', ieExists: '同じ名前のターゲットがあります', ieDupe: 'ファイル内の前の行と同じ名前です',
     ieConfirm: '{0} ターゲットをインポート', ieNothing: 'インポートするものはありません', ieTooBig: 'ファイルが 1 MB を超えています。', ieFailed: 'インポートに失敗しました：', ieDone: '{0} ターゲットをインポートしました。',
-    setView: 'このブラウザ', setTheme: 'テーマ', themeLight: 'ライト', themeDark: 'ダーク', setServer: 'この fogping',
+    setView: 'このブラウザ', setTheme: 'テーマ', themeLight: 'ライト', themeDark: 'ダーク', setServer: 'このインスタンス',
     sVersion: 'バージョン', sRetention: 'データ保存期間', sRaw: '生サンプル保存期間', sEditable: 'ターゲット編集', yes: '可', no: '不可（読み取り専用）',
     colOrigin: '取得元', oSynced: 'リーダー', oLocal: 'このホスト', pause: '計測を止める', saveLocal: 'このホストに複製', resume: '再開',
     confirmStop: '「{0}」の計測をこのホストだけで止めますか？\nリーダーと他のノードは計測を続けます。再開するとリーダーの現在の設定で続きます。',
@@ -483,6 +584,21 @@ const DICT = {
     waiting: '初回の同期待ち', justNow: 'たった今',
     codeTTL: '有効期間', codeUses: '参加回数', codeMake: '参加コードを作る',
     codeOnce: '参加コードは今回だけ表示されます。{0} まで有効、{1} 回参加できます。参加するマシンで実行してください：',
+    themeDusk: '夕暮れ', tabGeneral: '一般', tabCoffee: 'Buy me a coffee', tabStyle: 'スタイルとブランド',
+    styleTitle: '画面スタイル', styleHint: 'テーマはこのブラウザにのみ保存されます。', styleLocked: '「夕暮れ」テーマは登録版の機能です。',
+    brandLocked: 'ヘッダーとフッターのカスタマイズは登録版の機能です。',
+    logoTitle: 'ロゴ', logoHint: '上部バーの FOGPING ロゴを置き換えます。PNG・JPEG・GIF、256 KB まで。推奨の高さは 48 ピクセルです。',
+    logoLocked: '独自ロゴは登録版の機能です。未登録時は FOGPING ロゴを表示します。', logoNone: '未設定（FOGPING ロゴ）',
+    logoUpload: 'アップロード', logoRemove: '削除', logoBig: '256 KB を超えています。',
+    regTitle: '登録', regStatus: '状態', regNone: '未登録', regActive: '登録済み', regExpiredS: '期限切れ', regTo: '登録先',
+    regNodes: 'クラスターのノード上限', regId: '登録番号', regExpires: '有効期限', regNever: '無期限', regProblem: '問題',
+    regHint: '登録版では、4 ノード以上のクラスター、「夕暮れ」テーマ、独自ロゴとヘッダー・フッターが使え、「Buy me a coffee」タブは「スタイルとブランド」になります。単独での利用に登録は不要です。',
+    regUnavailable: 'このビルドには登録用の公開鍵が含まれていないため、登録できません。',
+    regKeyLabel: '登録キー', regKeyPh: '登録キーを貼り付けてください（FPK1. で始まる 1 行）', regInstall: '登録', regRemove: '登録キーを削除',
+    regConfirmRemove: '登録キーを削除しますか？\n参加済みのノードは動作を続けます。新規参加は未登録の上限（3 ノード）で数えられ、「夕暮れ」テーマと独自ロゴ、ヘッダー・フッターは無効になります。',
+    regReplace: '登録キーを入れ替える…', clHintLeaderReg: '登録キーにより、クラスターは {0} ノード（リーダーを含む）まで使えます。',
+    regDone: '{0} に登録しました。',
+    brandTitle: 'ヘッダーとフッター', brandHint: 'すべてのページの上と下に表示されます。テキストのみ。', brandHead: 'ヘッダー', brandFoot: 'フッター', brandSaved: '保存しました。',
     recordOnly: 'FOGPING は異常を画面とログに記録するだけで、通知はしません。アラートが必要なときは Zabbix がデータを取得して行います。',
   },
   en: {
@@ -502,36 +618,51 @@ const DICT = {
     evDown: 'no reply in {0} rounds in a row', evJitter: 'p50 {0}, {1}σ above baseline',
     cAddr: 'Address', cProto: 'Protocol', cProbe: 'Probe', cGroup: 'Group', cRule: 'Anomaly rules',
     probeEvery: 'every {0} s · {1}', rule: 'latest round got no reply = down; loss in 3 rounds in a row = loss; p95 or jitter 3.5σ above the last 4 hours = jitter',
-    anomSum: 'Targets in an anomalous state now. FOGPING records, it does not notify.', anomNone: 'Every target is OK right now.',
+    anomSum: 'Targets in an anomalous state now. FOGPING records, it does not notify.', anomNone: 'All targets are healthy.',
     colTarget: 'Target', colAddr: 'Address', colLoss: 'Loss', colBursts: 'Bursts', colName: 'Name', colType: 'Protocol', colGroup: 'Group', colInterval: 'Interval',
     tgtSum: '{0} targets', export: 'Export', import: 'Import…', readOnly: 'Read-only: start fogping with --edit to add, change or remove targets.',
     phHost: 'host or IP', phPort: 'port', phName: 'name (optional)', phGroup: 'group (optional)', phPace: 'Pace', phIv: 'Interval in seconds (overrides pace)', phIvShort: 'interval (s)',
     optional: ' (optional)', add: 'Add', save: 'Save', cancel: 'Cancel', del: 'Delete', fromPace: ' (pace)',
-    confirmDel: 'Stop probing "{0}"?\nIts history is kept, and comes back if you add the same name again.',
-    dropHint: 'You can also drop a .json file on this card to import it.',
+    confirmDel: 'Stop probing "{0}"?\nIts history is kept and resumes if a target of the same name is added again.',
+    dropHint: 'Drop a .json file on this card to import it.',
     ieWarn: 'Importing makes this host probe every address listed below. Only import files you trust.', ieAdd: '{0} to add', ieSkip: '{0} skipped', ieInvalid: '{0} invalid',
     ieStAdd: '+ add', ieStSkip: 'skip', ieStInvalid: '✕ invalid', ieRestore: 'restores the history of a deleted target with this name', ieExists: 'a target with this name already exists', ieDupe: 'same name earlier in this file',
     ieConfirm: 'Import {0} targets', ieNothing: 'Nothing to import', ieTooBig: 'The file is larger than 1 MB.', ieFailed: 'Import failed:', ieDone: 'Imported {0} targets.',
-    setView: 'This browser', setTheme: 'Theme', themeLight: 'Light', themeDark: 'Dark', setServer: 'This fogping',
+    setView: 'This browser', setTheme: 'Theme', themeLight: 'Light', themeDark: 'Dark', setServer: 'This instance',
     sVersion: 'Version', sRetention: 'Data kept', sRaw: 'Raw samples kept', sEditable: 'Targets editable', yes: 'yes', no: 'no (read-only)',
     colOrigin: 'Source', oSynced: 'leader', oLocal: 'this host', pause: 'Pause probing', saveLocal: 'Save as local', resume: 'Resume',
     confirmStop: 'Pause probing "{0}" on this host only?\nThe leader and the other nodes go on probing it. Resumed, it continues with the leader\'s current settings.',
-    saveLocalHint: 'Filled in with the settings of "{0}". Give it another name, add it as a local target, then pause the synced one.',
+    saveLocalHint: 'Prefilled with the settings of "{0}". Rename it, add it as a local target, then pause the synced one.',
     stoppedTitle: 'Paused on this host', stoppedHint: 'These targets come from the leader and are paused here only. Changes the leader makes to them apply when they are resumed.',
-    clashTitle: 'Not synced here', clashHint: 'These targets of the leader are not probed on this host. On a name clash the local target wins; renaming either one fixes it at the next sync.',
+    clashTitle: 'Not synced here', clashHint: 'These leader targets are not probed on this host. On a name clash the local target takes precedence; renaming either resolves it at the next sync.',
     clTitle: 'Cluster', clRole: 'Role', rStandalone: 'standalone', rLeader: 'leader', rFollower: 'follower',
     clRevision: 'Configuration revision', clNodes: 'Nodes', clNodesOf: '{0} / {1} (leader included)', clLeader: 'Leader', clName: 'Node name',
     clApplied: 'Applied revision', clSync: 'Last sync', clError: 'Sync error', never: 'never', ago: '{0} ago',
-    clHintStandalone: 'Running on its own. Start with --leader to lead a cluster; other fogpings join with --join. See docs/CLUSTER.md.',
-    clHintLeader: 'Without registration a cluster runs up to {0} nodes, the leader included: a node joining as number {1} is refused, and nodes already in are not affected.',
+    clHintStandalone: 'Standalone. Start with --leader to lead a cluster; other instances join with --join. See docs/CLUSTER.md.',
+    clHintLeader: 'Unregistered clusters are limited to {0} nodes, the leader included. A join as node {1} is refused; nodes already joined are unaffected.',
     clHintFollower: 'Synced targets can be paused here but not changed. To leave: fogping --leave=keep (they become local targets) or --leave=stop (they stop being probed).',
     colNode: 'Node', colVersion: 'Version', colSeen: 'Last seen', colConfig: 'Configuration', upToDate: 'up to date', behind: 'behind · revision {0}',
-    revoked: 'revoked', revoke: 'Revoke', confirmRevoke: 'Revoke node "{0}"?\nIts token stops working at once; it goes on probing the last configuration it had.',
+    revoked: 'revoked', revoke: 'Revoke', confirmRevoke: 'Revoke node "{0}"?\nIts token is invalidated immediately; it continues probing with the last configuration it received.',
     clash_local: 'a local target here has this name', clash_synced: 'another synced target here has this name', clash_stopped: 'the name belongs to a target paused here', clash_deleted: 'the name belongs to a deleted target here',
     waiting: 'waiting for its first sync', justNow: 'just now',
     codeTTL: 'Valid for', codeUses: 'Joins', codeMake: 'Make a join code',
     codeOnce: 'The join code is shown this once. Valid until {0}, for {1} join(s). On the host that joins, run:',
-    recordOnly: 'FOGPING records anomalies in the interface and its log; it sends no notices. For alerting, Zabbix pulls the data.',
+    themeDusk: 'Dusk', tabGeneral: 'General', tabCoffee: 'Buy me a coffee', tabStyle: 'Style and branding',
+    styleTitle: 'Page style', styleHint: 'The theme is stored in this browser only.', styleLocked: 'The Dusk theme is a registered feature.',
+    brandLocked: 'A custom header and footer are registered features.',
+    logoTitle: 'Logo', logoHint: 'Replaces the FOGPING wordmark in the top bar. PNG, JPEG or GIF, up to 256 KB; 48 pixels high is recommended.',
+    logoLocked: 'A custom logo is a registered feature; unregistered, the FOGPING wordmark is shown.', logoNone: 'Not set (FOGPING wordmark)',
+    logoUpload: 'Upload', logoRemove: 'Remove', logoBig: 'The file is larger than 256 KB.',
+    regTitle: 'Registration', regStatus: 'Status', regNone: 'not registered', regActive: 'registered', regExpiredS: 'expired', regTo: 'Registered to',
+    regNodes: 'Cluster node limit', regId: 'Key id', regExpires: 'Valid until', regNever: 'no expiry', regProblem: 'Problem',
+    regHint: 'Registration enables clusters beyond 3 nodes, the Dusk theme, and a custom logo, header and footer; the Buy me a coffee tab becomes Style and branding. A single host needs no registration.',
+    regUnavailable: 'This build carries no registration public key and cannot be registered.',
+    regKeyLabel: 'Registration key', regKeyPh: 'Paste the registration key (a single line starting with FPK1.)', regInstall: 'Register', regRemove: 'Remove the key',
+    regConfirmRemove: 'Remove the registration key?\nJoined nodes keep running; new joins count against the unregistered limit (3 nodes). The Dusk theme and the custom logo, header and footer are turned off.',
+    regReplace: 'Replace the key…', clHintLeaderReg: 'The registration key allows up to {0} nodes, the leader included.',
+    regDone: 'Registered to {0}.',
+    brandTitle: 'Header and footer', brandHint: 'Shown as plain text at the top and bottom of every page.', brandHead: 'Header', brandFoot: 'Footer', brandSaved: 'Saved.',
+    recordOnly: 'FOGPING records anomalies in the interface and its log; it sends no notifications. For alerting, have Zabbix pull the data.',
   },
 };
 const LANGS = ['zh', 'ja', 'en'];
@@ -587,6 +718,12 @@ async function getJSON(url) {
   if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
   return d;
 }
+async function sendBody(method, url, body, type) {
+  const res = await fetch(url, { method, headers: { 'Content-Type': type }, body });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  return d;
+}
 async function sendJSON(method, url, body) {
   const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json' },
     body: body == null ? undefined : (typeof body === 'string' ? body : JSON.stringify(body)) });
@@ -603,6 +740,8 @@ let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
 let cfgs = [];            // GET /api/targets: interval, pace, options per target
 let info = {};            // GET /api/version
 let cluster = { role: 'standalone' }; // GET /api/cluster
+let reg = {};             // GET /api/registration
+let branding = {};        // GET /api/branding
 let probeTypes = [];
 const series = new Map(); // `${name}|${range}` -> { at, model } or { at, error }
 const detail = new Map(); // name -> { at, p50recent, base95, avail }
@@ -1220,8 +1359,109 @@ function renderSettings() {
   if (info.retention_days) kv(T('sRetention'), T('days', info.retention_days));
   if (info.hot_days) kv(T('sRaw'), T('days', info.hot_days));
   if (info.editable !== undefined) kv(T('sEditable'), info.editable ? T('yes') : T('no'));
+  renderRegistration();
   renderCluster();
 }
+function renderRegistration() {
+  const dl = $('regInfo'); dl.replaceChildren();
+  const kv = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
+  kv(T('regStatus'), reg.registered ? T('regActive') : reg.expired ? T('regExpiredS') : T('regNone'), reg.expired ? 'err' : '');
+  if (reg.licensee) {
+    kv(T('regTo'), reg.licensee);
+    kv(T('regId'), reg.id);
+    kv(T('regExpires'), reg.expires ? fullTime(reg.expires) : T('regNever'));
+  }
+  kv(T('regNodes'), String(reg.node_limit || 3));
+  if (reg.problem) kv(T('regProblem'), reg.problem, 'err');
+  $('regHint').textContent = reg.available === false ? T('regUnavailable') : reg.registered ? '' : T('regHint');
+  $('regHint').hidden = !$('regHint').textContent;
+  $('regForm').hidden = !info.editable || reg.available === false;
+  // With a key installed the box stays closed until asked for, to replace it.
+  const closed = !!reg.licensee && !regReplacing;
+  $('regKey').hidden = closed; $('regInstall').hidden = closed; $('regReplace').hidden = !closed;
+  $('regRemove').hidden = !reg.licensee;
+  if (reg.registered && document.activeElement !== $('bHead') && document.activeElement !== $('bFoot')) {
+    $('bHead').value = branding.header || ''; $('bFoot').value = branding.footer || '';
+  }
+  $('brandForm').querySelectorAll('input,button').forEach(e => { e.disabled = !info.editable || !reg.registered; });
+  if (!reg.registered) { $('bHead').value = ''; $('bFoot').value = ''; }
+  $('brandLocked').hidden = !!reg.registered; $('styleLocked').hidden = !!reg.registered;
+  $('logoLocked').hidden = !!reg.registered;
+  $('logoUpload').disabled = !info.editable || !reg.registered;
+  $('logoRemove').hidden = !branding.logo; $('logoRemove').disabled = !info.editable;
+  const prev = $('logoPrev');
+  if (branding.logo) {
+    if (!prev.firstChild || prev.firstChild.dataset.tag !== branding.logo) {
+      const img = el('img'); img.alt = ''; img.dataset.tag = branding.logo; img.src = logoURL(); prev.replaceChildren(img);
+    }
+  } else prev.replaceChildren(el('span', 'hint', T('logoNone')));
+}
+// What registration changes on every page: the Dusk theme, the header and
+// footer lines, and the name of the last settings tab.
+function applyRegistration() {
+  const on = !!reg.registered;
+  document.querySelector('#themeSeg [data-theme-v="dusk"]').disabled = !on;
+  const tab = $('tabBranding'); tab.dataset.i18n = on ? 'tabStyle' : 'tabCoffee'; tab.textContent = T(tab.dataset.i18n);
+  if (!on && document.documentElement.dataset.theme === 'dusk') document.documentElement.dataset.theme = 'light';
+  const line = (id, text) => { $(id).hidden = !(on && text); $(id).textContent = on ? (text || '') : ''; };
+  line('brandHead', branding.header); line('brandFoot', branding.footer);
+  // The custom logo replaces the wordmark while registered.
+  const logo = $('brandLogo'), custom = !!branding.logo; // empty while not registered
+  if (custom && logo.dataset.tag !== branding.logo) { logo.dataset.tag = branding.logo; logo.src = logoURL(); logo.alt = 'logo'; }
+  logo.hidden = !custom; $('wordmark').hidden = custom;
+}
+async function loadRegistration() {
+  try { reg = await getJSON('/api/registration'); } catch (e) { /* keep the last known */ }
+  try { branding = reg.registered ? await getJSON('/api/branding') : {}; } catch (e) { branding = {}; }
+}
+$('regForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('regErr').textContent = '';
+  try {
+    reg = await sendJSON('PUT', '/api/registration', { key: $('regKey').value });
+    $('regKey').value = ''; regReplacing = false;
+    await Promise.all([loadRegistration(), loadCluster()]); applyRegistration(); renderSettings();
+    $('regHint').textContent = T('regDone', reg.licensee); $('regHint').hidden = false;
+  } catch (err) { $('regErr').textContent = err.message; }
+});
+let regReplacing = false;
+$('regReplace').addEventListener('click', () => { regReplacing = true; renderRegistration(); $('regKey').focus(); });
+$('regRemove').addEventListener('click', async () => {
+  if (!confirm(T('regConfirmRemove'))) return;
+  try {
+    reg = await sendJSON('DELETE', '/api/registration'); regReplacing = false;
+    await Promise.all([loadRegistration(), loadCluster()]); applyRegistration(); renderSettings();
+  }
+  catch (err) { $('regErr').textContent = err.message; }
+});
+const logoURL = () => '/api/branding/logo?v=' + encodeURIComponent(branding.logo);
+$('logoUpload').addEventListener('click', () => $('logoFile').click());
+$('logoFile').addEventListener('change', async () => {
+  const f = $('logoFile').files[0]; $('logoFile').value = '';
+  $('logoErr').textContent = '';
+  if (!f) return;
+  if (f.size > 256 * 1024) { $('logoErr').textContent = T('logoBig'); return; }
+  try {
+    branding = await sendBody('PUT', '/api/branding/logo', f, f.type || 'application/octet-stream');
+    applyRegistration(); renderRegistration();
+  } catch (err) { $('logoErr').textContent = err.message; }
+});
+$('logoRemove').addEventListener('click', async () => {
+  $('logoErr').textContent = '';
+  try {
+    branding = await sendJSON('DELETE', '/api/branding/logo');
+    applyRegistration(); renderRegistration();
+  } catch (err) { $('logoErr').textContent = err.message; }
+});
+$('brandForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('brandErr').textContent = ''; $('brandOk').textContent = '';
+  try {
+    branding = await sendJSON('PUT', '/api/branding', { header: $('bHead').value, footer: $('bFoot').value });
+    applyRegistration(); renderRegistration();
+    $('brandOk').textContent = T('brandSaved');
+  } catch (err) { $('brandErr').textContent = err.message; }
+});
 function renderCluster() {
   const dl = $('clInfo'); dl.replaceChildren();
   const kv = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
@@ -1232,7 +1472,7 @@ function renderCluster() {
     const nodes = cluster.nodes || [], live = nodes.filter(n => !n.revoked).length + 1;
     kv(T('clRevision'), String(cluster.revision));
     kv(T('clNodes'), T('clNodesOf', live, cluster.node_limit));
-    hint = T('clHintLeader', cluster.node_limit, cluster.node_limit + 1);
+    hint = reg.registered ? T('clHintLeaderReg', cluster.node_limit) : T('clHintLeader', cluster.node_limit, cluster.node_limit + 1);
     const body = $('clNodeRows'); body.replaceChildren();
     nodes.forEach(n => {
       const tr = el('tr'), cfg = el('td');
@@ -1294,10 +1534,17 @@ $('lang2').addEventListener('change', () => setLang($('lang2').value));
 
 // ---- routing, search, refresh -------------------------------------------------------
 const ROUTES = { '': 'dash', 'targets': 'targets', 'anomalies': 'anom', 'settings': 'settings' };
-let route = 'dash';
+const SET_TABS = ['general', 'cluster', 'registration', 'branding'];
+let route = 'dash', setTab = 'general';
 function applyRoute() {
-  route = ROUTES[location.hash.replace(/^#\/?/, '').split('?')[0]] || 'dash';
+  const [page, sub] = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
+  route = ROUTES[page] || 'dash';
+  setTab = SET_TABS.includes(sub) ? sub : 'general';
   document.querySelectorAll('[data-page]').forEach(s => { s.hidden = s.dataset.page !== route; });
+  document.querySelectorAll('[data-page="settings"] [data-tab]').forEach(e => {
+    if (e.tagName === 'A') { if (e.dataset.tab === setTab) e.setAttribute('aria-current', 'page'); else e.removeAttribute('aria-current'); }
+    else e.hidden = e.dataset.tab !== setTab;
+  });
   document.querySelectorAll('a.nav').forEach(a => { if (a.dataset.route === route) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   if (openP) closePop(openP);
   renderAll();
@@ -1329,10 +1576,12 @@ async function refresh(withTargets) {
   const win = Math.min(RANGES[range], 86400) / 60;
   try {
     const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m`),
-      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster()]);
+      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster(),
+      withTargets ? loadRegistration() : Promise.resolve()]);
     summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
     if (t) cfgs = t;
   } catch (e) { summaryOK = false; }
+  applyRegistration();
   renderAll();
   for (const p of panels.values()) if (p.visible) enqueue(p);
 }

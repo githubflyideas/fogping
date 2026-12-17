@@ -102,6 +102,7 @@ func buildMux(cfg *Config, store *Store, run *Runner, users map[string]string) *
 	mux.HandleFunc("GET /api/series", a.guard(a.handleSeries))
 	mux.HandleFunc("GET /api/summary", a.guard(a.handleSummary))
 	a.registerCluster(mux)
+	a.registerRegistration(mux)
 	registerStats(mux, cfg.StatsToken, store, run)
 	return mux
 }

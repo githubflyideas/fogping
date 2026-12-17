@@ -84,6 +84,7 @@ type clusterHarness struct {
 	leaderRun   *Runner
 	srv         *httptest.Server
 	followerDir string
+	reg         *Registration
 }
 
 func newClusterHarness(t *testing.T) *clusterHarness {
@@ -91,9 +92,9 @@ func newClusterHarness(t *testing.T) *clusterHarness {
 	old := loginFailDelay
 	loginFailDelay = 0
 	t.Cleanup(func() { loginFailDelay = old })
-	h := &clusterHarness{leader: newTestStore(t), followerDir: t.TempDir()}
+	h := &clusterHarness{leader: newTestStore(t), followerDir: t.TempDir(), reg: loadRegistration(t.TempDir(), testLicenseKeys)}
 	h.leaderRun = NewRunner(ProbeCfg{IntervalSec: 3600, Packets: 1, TimeoutMs: 50}, h.leader, NewDetector(h.leader))
-	cfg := &Config{Editable: true, Cluster: newLeader()}
+	cfg := &Config{Editable: true, Cluster: newLeader(), Reg: h.reg}
 	h.srv = httptest.NewServer(newMux(cfg, h.leader, h.leaderRun, nil))
 	t.Cleanup(h.srv.Close)
 	return h

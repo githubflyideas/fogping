@@ -14,11 +14,12 @@ type Config struct {
 	Listen        string
 	DataDir       string
 	Probe         ProbeCfg
-	HotDays       int      // full samples kept this long
-	RetentionDays int      // downsampled data kept this long
-	Editable      bool     // --edit: web UI may create/update/delete targets
-	StatsToken    string   // non-empty turns on GET /api/stats (stats.go)
-	Cluster       *Cluster // nil: standalone; otherwise leader or follower (cluster.go)
+	HotDays       int           // full samples kept this long
+	RetentionDays int           // downsampled data kept this long
+	Editable      bool          // --edit: web UI may create/update/delete targets
+	StatsToken    string        // non-empty turns on GET /api/stats (stats.go)
+	Cluster       *Cluster      // nil: standalone; otherwise leader or follower (cluster.go)
+	Reg           *Registration // the installed registration key, if any (license.go)
 }
 
 func defaultConfig() *Config {

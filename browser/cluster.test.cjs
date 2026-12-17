@@ -71,13 +71,13 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     await f.locator('#stopRows tr', {hasText: 'edge-paris'}).getByRole('button', {name: 'Resume'}).click();
     await f.locator('#stopRows tr', {hasText: 'edge-paris'}).waitFor({state: 'detached'});
 
-    await f.goto(follower + '/#/settings');
+    await f.goto(follower + '/#/settings/cluster');
     await f.locator('#clInfo dd', {hasText: 'follower'}).waitFor();
     assert.match(await f.locator('#clInfo').textContent(), new RegExp(leader.replace(/[.:/]/g, '\\$&')));
     assert.ok(!(await f.locator('#codeForm').isVisible()), 'no join codes on a follower');
 
     // Leader: nodes, a join code shown once, revoke.
-    const l = await openPage(browser, leader + '/#/settings', errors);
+    const l = await openPage(browser, leader + '/#/settings/cluster', errors);
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).waitFor();
     assert.match(await l.locator('#clInfo').textContent(), /2 \/ 3/);
     assert.match(await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).textContent(), /waiting for its first sync/);
@@ -92,6 +92,117 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     assert.match(await l.locator('#clInfo').textContent(), /1 \/ 3/);
 
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+    process.kill(-child.pid, 'SIGTERM');
+  }
+});
+
+// The golden key of license_test.go, signed with the test key pair the test
+// server's leader trusts.
+const GOLDEN = 'FPK1.eyJ2IjoxLCJpZCI6IjAxMjM0NTY3ODlhYmNkZWYiLCJsaWNlbnNlZSI6IkV4YW1wbGUgTmV0d29ya3MiLCJub2RlcyI6MTAsImlzc3VlZCI6MTc2NTg0MzIwMCwiZXhwaXJlcyI6MH0.LFGDcReKBArYmqimEakGqA9hHp3dr0hTV5SHtmlgjRXkCU1puYS7v5CcUgT0KQleGfK1JMPlGlujvaK3EubdBA';
+
+// A 1 × 1 PNG.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
+
+test('registration turns the extras on and off', {timeout: 180000}, async () => {
+  const {child, leader} = await startCluster();
+  const browser = await chromium.launch();
+  const errors = [];
+  try {
+    // Unregistered, the last tab is Buy me a coffee: Dusk and the header and
+    // footer are there to see, locked.
+    const p = await openPage(browser, leader + '/#/settings/branding', errors);
+    const tab = p.locator('#tabBranding');
+    await p.locator('#brandLocked').waitFor();
+    assert.equal(await tab.textContent(), 'Buy me a coffee');
+    assert.equal(await tab.getAttribute('aria-current'), 'page');
+    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isDisabled(), 'Dusk locked unregistered');
+    assert.ok(await p.locator('#bHead').isDisabled(), 'header locked unregistered');
+    assert.ok(await p.locator('#logoUpload').isDisabled(), 'logo locked unregistered');
+    assert.ok(await p.locator('#logoLocked').isVisible());
+    assert.ok(await p.locator('#wordmark').isVisible());
+    assert.ok(await p.locator('#regCard').isHidden(), 'one tab at a time');
+
+    await p.getByRole('link', {name: 'Registration'}).click();
+    const info = p.locator('#regInfo');
+    await info.locator('dd', {hasText: 'not registered'}).waitFor();
+    assert.ok(await p.locator('#brandCard').isHidden());
+    assert.match(await info.textContent(), /Cluster node limit3/);
+
+    // A wrong key says why and changes nothing.
+    await p.locator('#regKey').fill('FPK1.nonsense');
+    await p.getByRole('button', {name: 'Register', exact: true}).click();
+    await p.locator('#regErr', {hasText: /damaged/}).waitFor();
+
+    await p.locator('#regKey').fill(GOLDEN);
+    await p.getByRole('button', {name: 'Register', exact: true}).click();
+    await info.locator('dd', {hasText: 'Example Networks'}).waitFor();
+    assert.match(await info.textContent(), /Cluster node limit10/);
+    assert.equal(await p.locator('#regKey').inputValue(), '', 'the key is cleared from the form');
+    assert.match(await p.locator('#regHint').textContent(), /Registered to Example Networks/);
+    assert.equal(await tab.textContent(), 'Style and branding');
+    assert.ok(await p.locator('#regKey').isHidden(), 'the key box closes once registered');
+    await p.getByRole('button', {name: 'Replace the key…'}).click();
+    assert.ok(await p.locator('#regKey').isVisible());
+
+    await p.getByRole('link', {name: 'Cluster'}).click();
+    await p.locator('#clInfo').waitFor();
+    assert.match(await p.locator('#clInfo').textContent(), /2 \/ 10/, 'the cluster card follows at once');
+
+    // Dusk theme, kept across a reload.
+    await tab.click();
+    await p.locator('#themeSeg').waitFor();
+    assert.ok(await p.locator('#brandLocked').isHidden());
+    assert.ok(await p.locator('#styleLocked').isHidden());
+    await p.locator('#themeSeg [data-theme-v="dusk"]').click();
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dusk');
+    await p.reload();
+    await tab.locator('text=Style and branding').waitFor();
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'dusk');
+
+    // A logo of their own replaces the wordmark; an SVG is refused.
+    assert.ok(await p.locator('#logoLocked').isHidden());
+    await p.locator('#logoFile').setInputFiles({name: 'x.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')});
+    await p.locator('#logoErr', {hasText: /PNG, JPEG or GIF/}).waitFor();
+    // Too large is said at once, without sending it.
+    await p.locator('#logoFile').setInputFiles({name: 'big.png', mimeType: 'image/png', buffer: Buffer.concat([PNG, Buffer.alloc(300 << 10)])});
+    await p.locator('#logoErr', {hasText: 'The file is larger than 256 KB.'}).waitFor();
+    await p.locator('#logoFile').setInputFiles({name: 'logo.png', mimeType: 'image/png', buffer: PNG});
+    await p.locator('#brandLogo').waitFor();
+    assert.ok(await p.locator('#wordmark').isHidden());
+    await p.waitForFunction(() => document.getElementById('brandLogo').naturalWidth === 1, null, {timeout: 5000});
+    assert.equal(await p.locator('#logoPrev img').count(), 1);
+    assert.equal(await p.locator('#logoErr').textContent(), '');
+
+    // Header and footer, as text, on every page.
+    await p.locator('#bHead').fill('Acme NOC <b>Tokyo</b>');
+    await p.locator('#bFoot').fill('Call the NOC: +81 3 0000 0000');
+    await p.locator('#brandForm').getByRole('button', {name: 'Save'}).click();
+    await p.locator('#brandOk', {hasText: 'Saved.'}).waitFor();
+    await p.goto(leader + '/#/');
+    assert.equal(await p.locator('#brandHead').textContent(), 'Acme NOC <b>Tokyo</b>', 'shown as text, never as markup');
+    assert.equal(await p.locator('#brandHead b').count(), 0);
+    assert.ok(await p.locator('#brandFoot').isVisible());
+
+    // Removing the key takes the extras away; the theme falls back.
+    await p.goto(leader + '/#/settings/registration');
+    await p.getByRole('button', {name: 'Remove the key'}).click();
+    await info.locator('dd', {hasText: 'not registered'}).waitFor();
+    assert.equal(await p.evaluate(() => document.documentElement.dataset.theme), 'light');
+    assert.equal(await tab.textContent(), 'Buy me a coffee');
+    assert.ok(await p.locator('#brandHead').isHidden());
+    assert.ok(await p.locator('#brandLogo').isHidden(), 'the wordmark returns');
+    assert.ok(await p.locator('#wordmark').isVisible());
+    await tab.click();
+    await p.locator('#brandLocked').waitFor();
+    assert.ok(await p.locator('#themeSeg [data-theme-v="dusk"]').isDisabled());
+    assert.ok(await p.locator('#bHead').isDisabled());
+    assert.equal(await p.locator('#bHead').inputValue(), '');
+
+    // The two 400s are the wrong key and the SVG sent on purpose above.
+    assert.deepEqual(errors.filter(e => !/status of 400/.test(e)), []);
+    assert.equal(errors.length, 2);
   } finally {
     await browser.close();
     process.kill(-child.pid, 'SIGTERM');

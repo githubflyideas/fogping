@@ -44,7 +44,7 @@ const (
 )
 
 var (
-	errNodeLimit = fmt.Errorf("this cluster already has %d nodes (the leader and %d followers), the most it runs without registration", maxFreeNodes, maxFreeNodes-1)
+	errNodeLimit = errors.New("node limit reached")
 	errNodeName  = errors.New("a node with this name is already in the cluster")
 	errBadCode   = errors.New("join code is not valid: wrong, expired or used up")
 )
@@ -132,7 +132,7 @@ func normalizeNodeName(n string) (string, error) {
 
 // addNode admits a follower: the node limit and the name are checked and the
 // row written in one transaction.
-func (s *Store) addNode(name, tokenHash string, now time.Time) (int64, error) {
+func (s *Store) addNode(name, tokenHash string, now time.Time, limit int) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
@@ -145,8 +145,11 @@ func (s *Store) addNode(name, tokenHash string, now time.Time) (int64, error) {
 	if same > 0 {
 		return 0, errNodeName
 	}
-	if live+1 >= maxFreeNodes { // +1: the leader
-		return 0, errNodeLimit
+	if live+1 >= limit { // +1: the leader
+		if limit == maxFreeNodes {
+			return 0, fmt.Errorf("%w: this cluster already has %d nodes (the leader and %d followers), the most it runs without registration", errNodeLimit, limit, limit-1)
+		}
+		return 0, fmt.Errorf("%w: this cluster already has %d nodes, the most its registration key allows", errNodeLimit, limit)
 	}
 	res, err := tx.Exec(`INSERT INTO cluster_nodes(name, token_sha256, created) VALUES(?,?,?)`, name, tokenHash, now.Unix())
 	if err != nil {
@@ -297,7 +300,7 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	err = a.cfg.Cluster.codes.use(body.Code, now, func() error {
 		var err error
-		id, err = a.store.addNode(name, sha256Hex(token), now)
+		id, err = a.store.addNode(name, sha256Hex(token), now, a.cfg.Reg.nodeLimit(now))
 		return err
 	})
 	switch {

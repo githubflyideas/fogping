@@ -79,6 +79,14 @@ These are enforced by tests (`api_test.go`): code that breaks one does not pass 
 | POST | /api/cluster/join | join code | Leader: admit a follower. Body `{"code", "node_name"}`; returns the node's token once. `fogping --join` calls it. |
 | GET | /api/cluster/config | node token | Leader: the configuration a follower pulls, with an `ETag` (`304` when unchanged). |
 | DELETE | /api/cluster/nodes/{id} | session, `--edit` | Leader: revoke a follower. It keeps probing its last configuration. |
+| GET | /api/registration | session | Registration state and the cluster node limit. See [REGISTRATION.md](REGISTRATION.md). |
+| PUT | /api/registration | session, `--edit` | Install a registration key. Body `{"key": "FPK1.…"}`. |
+| DELETE | /api/registration | session, `--edit` | Remove the installed key. Nodes already in a cluster keep running. |
+| GET | /api/branding | session | The custom header and footer, plain text, and `logo`: a tag that changes with the custom logo, empty for none. All empty while not registered. |
+| PUT | /api/branding | session, `--edit`, registered | Set the header and footer. Body `{"header": "…", "footer": "…"}`, one line each, at most 120 and 240 characters. |
+| GET | /api/branding/logo | session | The custom logo image; 404 when none is set or while not registered. |
+| PUT | /api/branding/logo | session, `--edit`, registered | Set the logo. The body is the image itself: PNG, JPEG or GIF, at most 256 KB and 2048 pixels a side. |
+| DELETE | /api/branding/logo | session, `--edit` | Remove the custom logo; the FOGPING wordmark returns. |
 | GET | /api/stats | bearer token | Per-target summary of the last 5 minutes, for Zabbix. Exists only with `--zabbix` ([template](../zabbix/template_fogping/7.0/README.md)). |
 
 "session" means: a signed-in session when fogping was started with a login,
