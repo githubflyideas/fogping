@@ -3,6 +3,14 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.6 - 2026-12-17
+
+- While viewing a follower site, the Targets page status badges now
+  come from this host's own summary instead of the follower's.
+  Switching sites clears pending chart loads from the previous site,
+  and the cross-site comparison charts use the reporting node's
+  probe interval.
+
 ## 1.8.5 - 2026-12-17
 
 - Follower dashboard correctness: the hover detail now requests the
