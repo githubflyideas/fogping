@@ -1,17 +1,21 @@
 package main
 
 import (
+	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // loginThrottle locks a client out of /api/login after repeated wrong passwords.
 //
-// It is keyed by the client's address (RemoteAddr — never X-Forwarded-For, which
-// the client writes itself), not by account name, so an attacker can lock out only
+// It is keyed by the client's address (RemoteAddr; X-Forwarded-For only from a
+// proxy named by --trusted-proxy, since the client writes the header itself), not by account name, so an attacker can lock out only
 // their own address and never the operator. IPv6 clients are keyed by their /64,
 // because one host usually holds the whole prefix and could otherwise rotate
 // through it.
@@ -51,12 +55,78 @@ func newLoginThrottle() *loginThrottle {
 	return &loginThrottle{m: map[string]*loginRecord{}, now: time.Now}
 }
 
-// loginClientKey is the address a login attempt is charged to.
-func loginClientKey(r *http.Request) string {
+// trustedProxies are the proxies (--trusted-proxy) whose X-Forwarded-For is
+// believed. Empty by default: the header is then never read, so nobody can
+// pick the address they are charged to.
+var trustedProxies atomic.Pointer[[]netip.Prefix]
+
+// parseTrustedProxies reads a comma-separated list of CIDRs or single addresses.
+func parseTrustedProxies(list string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(list, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		if p, err := netip.ParsePrefix(f); err == nil {
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(f)
+		if err != nil {
+			return nil, fmt.Errorf("--trusted-proxy: %q is not an address or a CIDR range", f)
+		}
+		out = append(out, netip.PrefixFrom(a.Unmap(), a.Unmap().BitLen()))
+	}
+	return out, nil
+}
+
+func isTrustedProxy(host string) bool {
+	ps := trustedProxies.Load()
+	if ps == nil {
+		return false
+	}
+	a, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	for _, p := range *ps {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
+// clientHost is the address a request really comes from: its peer, unless the
+// peer is a trusted proxy, in which case the nearest address in X-Forwarded-For
+// that is not itself a trusted proxy (read from the right, where the proxies we
+// trust appended theirs; what a client wrote further left is not believed).
+func clientHost(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
+	if !isTrustedProxy(host) {
+		return host
+	}
+	parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		h := strings.TrimSpace(parts[i])
+		if _, err := netip.ParseAddr(h); err != nil {
+			return host // malformed: charge the proxy rather than guess
+		}
+		if !isTrustedProxy(h) {
+			return h
+		}
+	}
+	return host
+}
+
+// loginClientKey is the address a login attempt is charged to.
+func loginClientKey(r *http.Request) string {
+	host := clientHost(r)
 	ip := net.ParseIP(host)
 	switch {
 	case ip == nil:

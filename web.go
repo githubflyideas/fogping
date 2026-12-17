@@ -31,13 +31,32 @@ type sessions struct {
 	m  map[string]time.Time
 }
 
+// maxSessions bounds the table: a script that signs in again and again without
+// signing out cannot grow it past this.
+const maxSessions = 1024
+
 func (s *sessions) issue() string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	tok := hex.EncodeToString(b)
+	now := time.Now()
 	s.mu.Lock()
-	s.m[tok] = time.Now().Add(7 * 24 * time.Hour)
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	for k, exp := range s.m { // drop the dead ones while here
+		if now.After(exp) {
+			delete(s.m, k)
+		}
+	}
+	for len(s.m) >= maxSessions { // still full: the one nearest its end goes
+		oldK, oldT := "", time.Time{}
+		for k, exp := range s.m {
+			if oldK == "" || exp.Before(oldT) {
+				oldK, oldT = k, exp
+			}
+		}
+		delete(s.m, oldK)
+	}
+	s.m[tok] = now.Add(7 * 24 * time.Hour)
 	return tok
 }
 
@@ -60,14 +79,23 @@ func (s *sessions) revoke(tok string) {
 	s.mu.Unlock()
 }
 
-func serveWeb(cfg *Config, store *Store, run *Runner, users map[string]string) error {
-	srv := &http.Server{
+// newWebServer builds the HTTP server. The timeouts bound how long a client
+// that sends its request slowly, or reads the answer slowly, can hold a
+// connection; none of the answers is a stream, so they are generous.
+func newWebServer(cfg *Config, store *Store, run *Runner, users map[string]string) *http.Server {
+	return &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           newMux(cfg, store, run, users),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      2 * time.Minute,
 		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
-	return srv.ListenAndServe()
+}
+
+func serveWeb(cfg *Config, store *Store, run *Runner, users map[string]string) error {
+	return newWebServer(cfg, store, run, users).ListenAndServe()
 }
 
 // webApp holds what the HTTP handlers share. newMux only wires routes; each
@@ -177,16 +205,21 @@ func (a *webApp) handleLogin(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return
 	}
+	// The body is read before the address's one login slot (begin) is taken, and
+	// under a short deadline: a client that sends it slowly must not hold the
+	// slot, and with it everyone behind the same address, while it dawdles.
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
+	var body struct{ User, Pass string }
+	readErr := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body)
 	key := loginClientKey(r)
 	if wait, ok := a.throttle.begin(key); !ok {
 		w.Header().Set("Retry-After", retryAfter(wait))
 		jsonErr(w, http.StatusTooManyRequests, "too many failed logins, try again later")
 		return
 	}
-	var body struct{ User, Pass string }
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+	if readErr != nil {
 		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
+		if errors.As(readErr, &tooBig) {
 			a.throttle.fail(key) // release the slot taken by begin; junk of this size is abuse, so it counts
 			jsonErr(w, http.StatusRequestEntityTooLarge, "request body is too large")
 			return
@@ -200,7 +233,7 @@ func (a *webApp) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	a.throttle.success(key)
 	http.SetCookie(w, &http.Cookie{Name: "fogping_session", Value: a.sess.issue(),
-		Path: "/", HttpOnly: true, MaxAge: 7 * 24 * 3600, SameSite: http.SameSiteLaxMode})
+		Path: "/", HttpOnly: true, Secure: viaTLS(r), MaxAge: 7 * 24 * 3600, SameSite: http.SameSiteLaxMode})
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
@@ -387,7 +420,7 @@ func (a *webApp) done(w http.ResponseWriter, t TargetCfg, err error, verb string
 		jsonErr(w, http.StatusNotFound, err.Error())
 	case err != nil:
 		log.Printf("target %s: %v", verb, err)
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 	default:
 		if err := a.run.Reload(); err != nil {
 			log.Printf("reload after %s: %v", verb, err)
@@ -477,8 +510,10 @@ func (a *webApp) deleteTarget(w http.ResponseWriter, r *http.Request, id int64) 
 func (a *webApp) handleSeries(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	name := q.Get("target")
-	from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
-	to, _ := strconv.ParseInt(q.Get("to"), 10, 64)
+	from, to, ok := rangeParams(w, q)
+	if !ok {
+		return
+	}
 	if from == 0 || to == 0 {
 		minutes, _ := strconv.Atoi(q.Get("minutes"))
 		if minutes <= 0 || minutes > maxDays*1440 { // up to 93 days
@@ -507,5 +542,42 @@ func sameOrigin(r *http.Request) bool {
 		return true
 	}
 	u, err := url.Parse(o)
-	return err == nil && u.Host == r.Host
+	if err != nil || u.Host != r.Host {
+		return false
+	}
+	// A page served over TLS is not written to from a plain-http origin.
+	return !viaTLS(r) || u.Scheme == "https"
+}
+
+// viaTLS reports whether the browser reached us over HTTPS: directly, or
+// through a proxy that says so. Only the cookie's Secure flag and the origin
+// check read it, and both only get stricter, so a forged header gains nothing.
+func viaTLS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// rangeParams reads the optional from and to (unix seconds). One that is given
+// but is not a number, or a range that ends before it starts, is a 400, not a
+// silent fall back to the default window.
+func rangeParams(w http.ResponseWriter, q url.Values) (from, to int64, ok bool) {
+	for _, p := range []struct {
+		key string
+		dst *int64
+	}{{"from", &from}, {"to", &to}} {
+		v := q.Get(p.key)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			jsonErr(w, http.StatusBadRequest, p.key+" must be unix seconds")
+			return 0, 0, false
+		}
+		*p.dst = n
+	}
+	if from > 0 && to > 0 && from > to {
+		jsonErr(w, http.StatusBadRequest, "from is after to")
+		return 0, 0, false
+	}
+	return from, to, true
 }

@@ -72,7 +72,7 @@ These are enforced by tests (`api_test.go`): code that breaks one does not pass 
 | POST | /api/targets/{id}/resume | session, `--edit` | Follower: resume a stopped synced target; it comes back with the next sync, as the leader has it now. |
 | GET | /api/targets/export | session | The target list as a `netping-targets` file ([format](targets-format.md)). |
 | POST | /api/targets/import | session, `--edit` | Import a `netping-targets` file. `?dry_run=1` reports without applying. |
-| GET | /api/series | session | Rounds for one target: `?target=NAME`, optional `?node=ID`, and either `?minutes=N` or `?from=&to=` (Unix seconds). |
+| GET | /api/series | session | Rounds for one target: `?target=NAME`, optional `?node=ID`, and either `?minutes=N` or `?from=&to=` (Unix seconds; a value that is not a number, or `from` after `to`, is a `400`). |
 | GET | /api/series/peers | session | Series for one target UID across every other site: `?uid=UID`, optional `?node=ID` (excluded current site), and either `?minutes=N` or `?from=&to=`. |
 | GET | /api/sites | session | Local host plus reporting followers (standalone returns only this host). |
 | GET | /api/summary | session | Every target's status and dashboard row in one call, worst first: `?window=4h` (1m to 24h), optional `?node=ID` for a reporting follower. See below. |
@@ -80,7 +80,7 @@ These are enforced by tests (`api_test.go`): code that breaks one does not pass 
 | POST | /api/cluster/join-codes | session, `--edit` | Leader: make a join code. Body (optional) `{"ttl_minutes": 15, "uses": 1}`. |
 | POST | /api/cluster/join | join code | Leader: admit a follower. Body `{"code", "node_name"}`; returns the node's token once. `fogping --join` calls it. |
 | GET | /api/cluster/config | node token | Leader: the configuration a follower pulls, with an `ETag` (`304` when unchanged). |
-| POST | /api/cluster/report | node token | Leader: accept a follower report — complete active-target snapshot (heartbeat, deletion propagation) plus up to 200 rounds. Validated; future/ancient/unknown rounds drop individually. |
+| POST | /api/cluster/report | node token | Leader: accept a follower report — complete active-target snapshot (heartbeat, deletion propagation) plus up to 200 rounds. Needs `Content-Type: application/json`; a body over 2 MiB is a `413`. Validated; future/ancient/unknown rounds drop individually. |
 | DELETE | /api/cluster/nodes/{id} | session, `--edit` | Leader: revoke a follower. It keeps probing its last configuration. |
 | GET | /api/registration | session | Registration state and the cluster node limit. See [REGISTRATION.md](REGISTRATION.md). |
 | PUT | /api/registration | session, `--edit` | Install a registration key. Body `{"key": "FPK1.…"}`. |

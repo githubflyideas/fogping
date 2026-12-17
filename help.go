@@ -83,6 +83,9 @@ FLAGS
   --probes        load external probers from ./probes (docs/PROBE-PROTOCOL.md); off by default
   --public-only   probe public addresses only; refuse private, loopback and
                   link-local ones (also FOGPING_PUBLIC_ONLY=1)
+  --trusted-proxy=LIST  reverse proxies (addresses or CIDRs, comma-separated) whose
+                  X-Forwarded-For is used to tell clients apart for login limits
+                  (also FOGPING_TRUSTED_PROXY)
   --leader        be a cluster leader: followers pull this host's targets
   --join=URL      follow the cluster leader at URL; the join code is read from
                   FOGPING_JOIN_CODE. Once joined, plain ./fogping follows it

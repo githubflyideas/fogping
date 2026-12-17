@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/binary"
+	"errors"
 	"log"
 	"math"
 	"os"
@@ -13,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	"github.com/mattn/go-sqlite3"
 )
 
 // Storage is SQLite with two tiers. Raw rounds keep every sample for HotDays; the
@@ -42,7 +43,8 @@ type Store struct {
 	total uint64
 	start time.Time
 
-	wmu     sync.Mutex // serializes writes; SQLite takes one writer at a time
+	flushMu sync.Mutex // one Flush at a time, from taking the batch to committing it
+	wmu     sync.Mutex // guards pending
 	pending []pendingRound
 }
 
@@ -51,14 +53,41 @@ type pendingRound struct {
 	r  Round
 }
 
+// sqliteDriver is the sqlite3 driver with the per-connection settings applied
+// to every connection the pool opens, not only the first.
+var sqliteDriverOnce sync.Once
+
+func sqliteDriver() string {
+	sqliteDriverOnce.Do(func() {
+		sql.Register("sqlite3_fogping", &sqlite3.SQLiteDriver{
+			ConnectHook: func(c *sqlite3.SQLiteConn) error {
+				_, err := c.Exec("PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32000", nil) // 32MB page cache
+				return err
+			},
+		})
+	})
+	return "sqlite3_fogping"
+}
+
+// restrictDB makes the database and its WAL files readable by their owner only:
+// they hold every target's address and the nodes' token hashes. SQLite gives
+// the -wal and -shm files the mode of the database, so this runs once it exists.
+func restrictDB(dbPath string) {
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		if err := os.Chmod(dbPath+suffix, 0o600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("store: cannot restrict %s: %v", dbPath+suffix, err)
+		}
+	}
+}
+
 func NewStore(dir string, targets []TargetCfg) (*Store, error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	dbPath := filepath.Join(dir, "fogping.db")
 	// _txlock=immediate avoids SQLITE_BUSY lock-upgrade failures across pooled
 	// connections in WAL mode; _synchronous=NORMAL applies to every connection.
-	db, err := sql.Open("sqlite3", dbPath+"?_busy_timeout=5000&_txlock=immediate&_synchronous=NORMAL")
+	db, err := sql.Open(sqliteDriver(), dbPath+"?_busy_timeout=5000&_txlock=immediate&_synchronous=NORMAL")
 	if err != nil {
 		return nil, err
 	}
@@ -76,13 +105,12 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 		"PRAGMA auto_vacuum = INCREMENTAL",
 		"PRAGMA journal_mode = WAL",
 		"PRAGMA synchronous = NORMAL",
-		"PRAGMA temp_store = MEMORY",
-		"PRAGMA cache_size = -32000", // 32MB page cache
 	} {
 		if _, err := db.Exec(pragma); err != nil {
 			return nil, err
 		}
 	}
+	restrictDB(dbPath)
 	db.SetMaxOpenConns(4)
 
 	if err := backupBeforeUpgrade(db, dir); err != nil {
@@ -253,6 +281,8 @@ func (s *Store) flushLoop(stop <-chan struct{}) {
 // Flush writes buffered rounds in one transaction. On error, batch is put back
 // at the front of pending (capped) so transient SQLite errors do not drop rounds.
 func (s *Store) Flush() error {
+	s.flushMu.Lock() // one flush at a time, whole: the loop, a full buffer and Close can meet
+	defer s.flushMu.Unlock()
 	s.wmu.Lock()
 	batch := s.pending
 	s.pending = nil
@@ -613,15 +643,17 @@ func (r *rollupSched) tick(s *Store, now time.Time) {
 func (s *Store) Retention(now time.Time, rawDays, keepDays int) {
 	if rawDays > 0 {
 		cut := now.AddDate(0, 0, -rawDays).Unix()
-		if res, err := s.db.Exec(`DELETE FROM rounds WHERE t < ?`, cut); err == nil {
-			if n, _ := res.RowsAffected(); n > 0 {
-				log.Printf("retention: dropped %d raw rounds older than %dd", n, rawDays)
-			}
+		if res, err := s.db.Exec(`DELETE FROM rounds WHERE t < ?`, cut); err != nil {
+			log.Printf("retention: raw rounds: %v", err)
+		} else if n, _ := res.RowsAffected(); n > 0 {
+			log.Printf("retention: dropped %d raw rounds older than %dd", n, rawDays)
 		}
 		s.retainNodeRounds(cut)
 	}
 	if keepDays > 0 {
-		s.db.Exec(`DELETE FROM rounds_hourly WHERE t < ?`, now.AddDate(0, 0, -keepDays).Unix())
+		if _, err := s.db.Exec(`DELETE FROM rounds_hourly WHERE t < ?`, now.AddDate(0, 0, -keepDays).Unix()); err != nil {
+			log.Printf("retention: hourly rounds: %v", err)
+		}
 	}
 	s.reclaim()
 }

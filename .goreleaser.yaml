@@ -25,6 +25,11 @@ builds:
       - CGO_LDFLAGS=-march=x86-64
     flags:
       - -trimpath
+    # The same tags as the Docker image: the time zone database inside the binary
+    # (a bare host may have none) and no loadable SQLite extensions.
+    tags:
+      - timetzdata
+      - sqlite_omit_load_extension
     ldflags:
       # Static link: CGO otherwise ties the binary to the builder glibc, so one built
       # on Ubuntu 24 refuses to start on anything older. Static keeps "copy it over

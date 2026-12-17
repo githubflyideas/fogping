@@ -1,24 +1,24 @@
-# fogping 使用指南 / Guide
+# fogping Guide
 
-[← 返回 README](../README.md)
+[← Back to the README](../README.md)
 
-## 目录
+## Contents
 
 - [Docker](#docker)
-- [系统要求](#requirements)
-- [安装](#install)
-- [免 root 放行 ICMP](#allow-icmp-ping-without-root)
-- [首次启动](#first-start)
-- [常用命令](#common-commands)
-- [管理监控目标](#managing-targets)
-- [作为 systemd 服务运行](#run-as-a-systemd-service)
-- [反向代理](#behind-a-reverse-proxy)
-- [数据、保留期与备份](#data-retention-and-backup)
-- [怎么看图](#reading-the-chart)
-- [升级](#upgrading)
-- [故障排查](#troubleshooting)
-- [从源码构建](#build-from-source)
-- [设计说明](#design-notes)
+- [Requirements](#requirements)
+- [Install](#install)
+- [Allow ICMP (ping) without root](#allow-icmp-ping-without-root)
+- [First start](#first-start)
+- [Common commands](#common-commands)
+- [Managing targets](#managing-targets)
+- [Run as a systemd service](#run-as-a-systemd-service)
+- [Behind a reverse proxy](#behind-a-reverse-proxy)
+- [Data, retention and backup](#data-retention-and-backup)
+- [Reading the chart](#reading-the-chart)
+- [Upgrading](#upgrading)
+- [Troubleshooting](#troubleshooting)
+- [Build from source](#build-from-source)
+- [Design notes](#design-notes)
 
 ## Docker
 
@@ -376,6 +376,22 @@ The target editor refuses requests whose `Origin` does not match the `Host` they
 arrive with (cross-site request protection). Caddy passes the original `Host`
 through by default; nginx does not unless you set `proxy_set_header Host $host`.
 Without it, saving a target fails with `cross-origin request refused`.
+
+**Tell clients apart.** Behind a proxy every request comes from the proxy's own
+address, so fogping's login limit (five wrong passwords, then a lock that grows to
+15 minutes) would count all visitors as one: a single guesser could lock everyone
+out. Name the proxy and fogping reads the real client address from
+`X-Forwarded-For`, counting from the right, and only when the request comes from a
+proxy you named:
+
+```sh
+./fogping --localhost --trusted-proxy 127.0.0.1 …     # or FOGPING_TRUSTED_PROXY=127.0.0.1
+```
+
+`--trusted-proxy` takes addresses or CIDR ranges, comma-separated. Leave it out and
+the header is never read. The proxy must set or append `X-Forwarded-For` (Caddy and
+nginx's `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` do). When the
+proxy also sends `X-Forwarded-Proto: https`, the session cookie is marked `Secure`.
 
 ## Data, retention and backup
 

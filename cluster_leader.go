@@ -319,7 +319,7 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.joinThrottle.success(key)
 		log.Printf("cluster: join: %v", err)
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 	default:
 		a.joinThrottle.success(key)
 		log.Printf("cluster: node %q joined from %s", name, r.RemoteAddr)
@@ -357,7 +357,7 @@ func (a *webApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 	a.store.touchNode(node.ID, applied, ver, r.RemoteAddr, time.Now())
 	cfg, err := a.store.leaderConfig()
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	etag := fmt.Sprintf(`"r%d"`, cfg.Revision)
@@ -410,7 +410,7 @@ func (a *webApp) revokeClusterNode(w http.ResponseWriter, r *http.Request, id in
 	case errors.Is(err, errNotFound):
 		jsonErr(w, http.StatusNotFound, "no such node, or already revoked")
 	case err != nil:
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 	default:
 		log.Printf("cluster: node %d revoked", id)
 		writeJSON(w, map[string]bool{"ok": true})

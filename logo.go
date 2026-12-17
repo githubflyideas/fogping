@@ -95,7 +95,7 @@ func (a *webApp) registerLogo(mux *http.ServeMux) {
 	// Removing needs no registration: it only takes something away.
 	mux.HandleFunc("DELETE /api/branding/logo", a.write(func(w http.ResponseWriter, r *http.Request, _ int64) {
 		if err := a.store.deleteLogo(); err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+			internalErr(w, err)
 			return
 		}
 		a.writeBranding(w)
@@ -109,7 +109,7 @@ func (a *webApp) getLogo(w http.ResponseWriter, r *http.Request) {
 	}
 	ct, b, err := a.store.logo()
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	if len(b) == 0 {
@@ -151,7 +151,7 @@ func (a *webApp) putLogo(w http.ResponseWriter, r *http.Request, _ int64) {
 		return
 	}
 	if err := a.store.setLogo(ct, b); err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	a.writeBranding(w)

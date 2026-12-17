@@ -8,7 +8,8 @@
 <script>
   // Theme before first paint, so a dark-theme user never sees a light flash.
   (function () {
-    var t = localStorage.getItem('fp_theme');
+    var t = null;
+    try { t = localStorage.getItem('fp_theme'); } catch (e) {}
     // dusk is the registered theme; the page drops it once it learns this
     // instance is not registered.
     document.documentElement.dataset.theme = t === 'dark' || t === 'dusk' ? t : 'light';
@@ -161,6 +162,10 @@
      address and numbers live in the hover card. */
   .fp-head { text-align:center; }
   .fp-head h2 { font-size:17px; line-height:24px; font-weight:600; }
+  /* Charts are drawn in a fixed left-to-right coordinate system: text-anchor and the
+     axes must not flip when the page is right-to-left. */
+  svg { direction:ltr; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; scroll-behavior:auto !important; } }
   .fp svg { display:block; width:100%; height:212px; }
   .fp .note { height:212px; display:flex; align-items:center; justify-content:center; color:var(--ink-muted); font-size:12px; }
   /* Hover card: sits behind the chart (z-index 0 under the panel's 1) and
@@ -1016,7 +1021,9 @@ const DICT = {
   },
 };
 const LANGS = ['en', 'zh', 'es', 'ar', 'fr', 'ru', 'ja'];
-let lang = localStorage.getItem('fp_lang');
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let lang = lsGet('fp_lang');
 if (!LANGS.includes(lang)) {
   const n = (navigator.language || 'en').toLowerCase();
   lang = LANGS.find(l => n.startsWith(l)) || 'en';
@@ -1089,7 +1096,7 @@ async function sendJSON(method, url, body) {
 
 // ---- state -------------------------------------------------------------------
 const RANGES = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '30d': 2592000 };
-let range = localStorage.getItem('fp_range');
+let range = lsGet('fp_range');
 if (!RANGES[range]) range = '6h';
 let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
 let localSummary = { targets: [], counts: {} }; // this host's summary, for the Targets page while viewing a follower
@@ -1960,12 +1967,12 @@ async function loadCluster() {
 }
 document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => {
   document.documentElement.dataset.theme = b.dataset.themeV;
-  localStorage.setItem('fp_theme', b.dataset.themeV);
+  lsSet('fp_theme', b.dataset.themeV);
   renderSettings();
 }));
 function setLang(v) {
   if (!LANGS.includes(v)) return;
-  lang = v; localStorage.setItem('fp_lang', v);
+  lang = v; lsSet('fp_lang', v);
   applyWords(); renderAll();
 }
 $('lang').addEventListener('change', () => setLang($('lang').value));
@@ -2067,7 +2074,7 @@ $('q').addEventListener('input', () => { query = $('q').value.trim(); renderAll(
 $('sitesToggle').addEventListener('click', () => toggleSites());
 $('sitesNav').addEventListener('click', e => { e.preventDefault(); toggleSites(); });
 document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
-  range = b.dataset.r; localStorage.setItem('fp_range', range);
+  range = b.dataset.r; lsSet('fp_range', range);
   renderDash();
   for (const p of panels.values()) if (p.visible) enqueue(p);
 }));

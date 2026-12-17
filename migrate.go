@@ -330,6 +330,7 @@ func backupBeforeUpgrade(db *sql.DB, dir string) error {
 		os.Remove(tmp)
 		return fmt.Errorf("could not finalize database backup %s: %v", path, err)
 	}
+	os.Chmod(path, 0o600)
 	log.Printf("storage: backed up the database before upgrading it (schema %d to %d): %s", v, schemaVersion(), path)
 	return nil
 }

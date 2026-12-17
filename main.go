@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"strings"
@@ -30,6 +33,7 @@ func main() {
 	showVer := flag.Bool("version", false, "print version")
 	zabbix := flag.Bool("zabbix", false, "serve a read-only GET /api/stats for the Zabbix template (needs FOGPING_ZABBIX_TOKEN)")
 	probes := flag.Bool("probes", false, "load external probers from ./probes (see docs/PROBE-PROTOCOL.md)")
+	trusted := flag.String("trusted-proxy", "", "reverse proxies (addresses or CIDR ranges, comma-separated) whose X-Forwarded-For is believed for login limits (also FOGPING_TRUSTED_PROXY)")
 	public := flag.Bool("public-only", false, "probe public addresses only; refuse private, loopback, link-local (also FOGPING_PUBLIC_ONLY=1)")
 	check := flag.Bool("check", false, "check the configuration and this machine, report, and exit without starting")
 	genTokenPath := flag.String("gen-token", "", "write a new random Zabbix token to this file (owner-only) and exit")
@@ -82,6 +86,16 @@ func main() {
 	st, problems := prepare(startFlags{days: *days, localOnly: *localOnly, edit: *edit, zabbix: *zabbix, probe: *probes, publicOnly: *public},
 		append(authArgs, flag.Args()...), os.Getenv)
 	publicOnly.Store(st.publicOnly)
+	tp := *trusted
+	if tp == "" {
+		tp = os.Getenv("FOGPING_TRUSTED_PROXY")
+	}
+	if ps, err := parseTrustedProxies(tp); err != nil {
+		fmt.Fprintln(os.Stderr, "fogping:", err)
+		os.Exit(1)
+	} else if len(ps) > 0 {
+		trustedProxies.Store(&ps)
+	}
 	if *check {
 		os.Exit(runCheck(os.Stdout, st, problems))
 	}
@@ -166,8 +180,9 @@ func main() {
 	log.Printf("➜  open http://localhost%s for the smoke graph", portOf(cfg.Listen))
 	printNextSteps(cfg, users, st.localOnly)
 
+	srv := newWebServer(cfg, store, run, users)
 	go func() {
-		if err := serveWeb(cfg, store, run, users); err != nil {
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("web server: %v", err)
 		}
 	}()
@@ -175,7 +190,15 @@ func main() {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
+	// In order: stop taking requests and let those in flight finish, stop the
+	// probes, then flush and close the database, so nothing writes to it after.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Printf("web server shutdown: %v", err)
+	}
+	cancel()
 	close(stop)
+	run.Stop()
 	cleanupProbes()
 	if err := store.Close(); err != nil { // final flush; waits for in-flight queries
 		log.Printf("close: %v", err)

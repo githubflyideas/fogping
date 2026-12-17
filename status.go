@@ -158,7 +158,7 @@ func (a *webApp) handleSummary(w http.ResponseWriter, r *http.Request) {
 	if nodeID, _ := strconv.ParseInt(r.URL.Query().Get("node"), 10, 64); nodeID > 0 {
 		sum, err := buildNodeSummary(a.store, nodeID, win, time.Now())
 		if err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+			internalErr(w, err)
 			return
 		}
 		writeJSON(w, sum)

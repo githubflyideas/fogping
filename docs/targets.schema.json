@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/githubflyideas/pingping/blob/main/docs/targets.schema.json",
+  "$id": "https://github.com/githubflyideas/fogping/blob/main/docs/targets.schema.json",
   "title": "netping-targets",
   "description": "Target list shared by pingping and fogping (version 1). See docs/targets-format.md. Unknown properties are ignored by readers.",
   "type": "object",
@@ -28,8 +28,8 @@
         },
         "type": {
           "type": "string",
-          "pattern": "^\\s*([Pp][Ii][Nn][Gg]|[Ii][Cc][Mm][Pp]|[Tt][Cc][Pp]|[Hh][Tt][Tt][Pp])\\s*$",
-          "description": "ping | tcp | http (icmp accepted as a synonym for ping; case-insensitive)"
+          "pattern": "^\\s*[A-Za-z][A-Za-z0-9_-]{0,31}\\s*$",
+          "description": "ping | tcp | http (icmp accepted as a synonym for ping; case-insensitive), or the type of an external prober loaded with --probes (docs/PROBE-PROTOCOL.md), such as dns, ssh, smtp or ldap. A type the importing host does not know is refused when imported."
         },
         "host": {
           "type": "string",
@@ -39,7 +39,7 @@
         },
         "port": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "Required (1-65535) for tcp and http; ignored for ping." },
         "pace": { "enum": ["fast", "normal", "slow", ""], "default": "normal" },
-        "options": { "type": "object", "description": "Settings of a type beyond the core fields; today only http takes any (see targets-format.md)." },
+        "options": { "type": "object", "description": "Settings of a type beyond the core fields; http and the external probers take some (see targets-format.md and the prober's manifest)." },
         "interval": { "type": "integer", "minimum": 0, "maximum": 86400, "description": "Seconds; 0 or absent = use pace." },
         "group": { "type": "string", "maxLength": 64, "description": "Optional dashboard group." },
         "uid": { "type": "string", "pattern": "^\\s*[0-9A-Fa-f]{32}\\s*$", "description": "Optional identity (32 hex digits), kept when no target on the importing host has it already." }

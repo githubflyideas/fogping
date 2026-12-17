@@ -3,6 +3,47 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Registration: the three public signing keys are replaced. Registration
+  keys made with the old signing keys no longer verify; ask for a new one.
+- Shutdown now stops the web server first (in-flight requests finish, five
+  seconds at most), then the probes, then flushes and closes the database.
+- The web server bounds how long a client may take to send a request or read
+  the answer (`ReadTimeout`, `WriteTimeout`, `MaxHeaderBytes`). The sign-in
+  request body is read before the address's login slot is taken, so a slow
+  client can no longer hold that slot and lock everyone behind the same address
+  out of signing in.
+- New `--trusted-proxy` (also `FOGPING_TRUSTED_PROXY`): behind a reverse proxy
+  the login limit tells clients apart by `X-Forwarded-For`, read from the right
+  and only from the proxies you name. The session cookie is `Secure`, and a
+  plain-http origin is refused, when the page is served over TLS or the proxy
+  says `X-Forwarded-Proto: https`.
+- The session table drops expired sessions when a new one is made and holds at
+  most 1024.
+- The database and its WAL files are created readable by their owner only
+  (0600), and a new data directory 0700; `cache_size` and `temp_store` now
+  apply to every pooled connection, not only the first. Concurrent flushes of
+  buffered rounds are serialized.
+- `POST /api/cluster/report` answers 415 for a wrong `Content-Type` and 413
+  for a body over 2 MiB. `GET /api/series` and `/api/series/peers` answer 400
+  for a `from` or `to` that is not a number or a range that ends before it
+  starts. A 500 no longer carries the storage layer's own message; it is in the
+  log. API answers carry `Cache-Control: no-store`; every answer has a
+  `Permissions-Policy`.
+- A follower report that cannot be marked as sent is no longer re-sent in a
+  tight loop; maintenance deletes that fail are logged.
+- The sign-in page follows the console's theme (`fp_theme`) and language
+  (`fp_lang`, seven languages, Arabic right-to-left), is a real form, and
+  reports an unreachable server. Charts keep their left-to-right axes when the
+  page is right-to-left. The console no longer breaks when the browser refuses
+  `localStorage`.
+- `targets.schema.json` accepts the type of an external prober; `openapi.yaml`
+  gains `node` on `/api/series` and `/api/summary`, and schemas for
+  `/api/sites` and `/api/cluster/report`. The release binary is built with the
+  same tags as the Docker image. A plugin binary that was committed by mistake
+  is removed.
+
 ## 1.8.7 - 2026-12-17
 
 - Six full README editions in population order: English, Simplified

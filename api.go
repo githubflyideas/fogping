@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 )
@@ -129,4 +130,11 @@ func (a *apiWriter) finish() {
 	h.Set("Content-Type", "application/json; charset=utf-8")
 	a.ResponseWriter.WriteHeader(a.status)
 	json.NewEncoder(a.ResponseWriter).Encode(apiError{Error: msg, Code: errorCode(a.status)})
+}
+
+// internalErr answers a 500 without the storage layer's own wording: the full
+// error goes to the log, the client gets a short sentence.
+func internalErr(w http.ResponseWriter, err error) {
+	log.Printf("internal error: %v", err)
+	jsonErr(w, http.StatusInternalServerError, "internal error, see the log")
 }

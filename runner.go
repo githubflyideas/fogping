@@ -82,6 +82,18 @@ func (r *Runner) apply(fresh []TargetCfg) {
 }
 
 // Targets is a snapshot of what is running, in creation order.
+// Stop ends every probe loop. Reload and the web handlers must not be used after.
+func (r *Runner) Stop() {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, lt := range r.live {
+		close(lt.stop)
+		delete(r.live, id)
+	}
+}
+
 func (r *Runner) Targets() []TargetCfg {
 	r.mu.Lock()
 	out := make([]TargetCfg, 0, len(r.live))

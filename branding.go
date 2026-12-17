@@ -42,12 +42,12 @@ func (a *webApp) writeBranding(w http.ResponseWriter) {
 	if a.cfg.Reg.active(time.Now()) {
 		var err error
 		if v.Branding, err = a.store.branding(); err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+			internalErr(w, err)
 			return
 		}
 		_, b, err := a.store.logo()
 		if err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+			internalErr(w, err)
 			return
 		}
 		v.Logo = logoTag(b)
@@ -111,7 +111,7 @@ func (a *webApp) registerRegistration(mux *http.ServeMux) {
 			return
 		}
 		if err := a.cfg.Reg.remove(); err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+			internalErr(w, err)
 			return
 		}
 		writeJSON(w, a.cfg.Reg.info(time.Now()))
@@ -162,7 +162,7 @@ func (a *webApp) putBranding(w http.ResponseWriter, r *http.Request, _ int64) {
 		return
 	}
 	if err := a.store.setBranding(b); err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	a.writeBranding(w)

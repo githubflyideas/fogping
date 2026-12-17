@@ -301,7 +301,11 @@ paths:
           schema: { type: integer, format: int64 }
         - name: to
           in: query
-          description: Unix seconds.
+          description: Unix seconds. A `from` or `to` that is not a number, or a `from` after `to`, is a 400.
+          schema: { type: integer, format: int64 }
+        - name: node
+          in: query
+          description: A reporting follower's id (see `GET /api/sites`); absent or 0 is this host. Only a leader has followers.
           schema: { type: integer, format: int64 }
       responses:
         "200":
@@ -321,6 +325,10 @@ paths:
           in: query
           description: Window for the numbers, a duration from 1m to 24h such as `1h`; default `4h`. Status and `hours` do not depend on it.
           schema: { type: string }
+        - name: node
+          in: query
+          description: A reporting follower's id (see `GET /api/sites`); absent or 0 is this host. Only a leader has followers.
+          schema: { type: integer, format: int64 }
       responses:
         "200":
           description: See "`/api/summary`" in API.md.
@@ -481,11 +489,15 @@ paths:
       operationId: listSites
       summary: Local host and reporting follower sites.
       responses:
-        "200": { description: List of sites. }
+        "200":
+          description: This host first, then the followers that have reported.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Site" } }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /api/series/peers:
     get:
-      tags: [series]
+      tags: [data]
       operationId: getSeriesPeers
       summary: Series for one target UID across all other sites.
       parameters:
@@ -516,11 +528,28 @@ paths:
       summary: Accept a batch of follower target metadata and probe rounds (leader).
       security:
         - node: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportPayload" }
       responses:
-        "200": { description: Report accepted. }
+        "200":
+          description: Report accepted. `dropped` counts rounds refused one by one (a time out of range, or a target not in the snapshot).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, accepted, dropped]
+                properties:
+                  ok: { type: boolean }
+                  accepted: { type: integer }
+                  dropped: { type: integer }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimited" }
   /api/cluster/config:
     get:
@@ -730,7 +759,7 @@ components:
     node:
       type: http
       scheme: bearer
-      description: A cluster node's token, from `POST /api/cluster/join`; accepted by `GET /api/cluster/config` only.
+      description: A cluster node's token, from `POST /api/cluster/join`; accepted by `GET /api/cluster/config` and `POST /api/cluster/report` only.
   parameters:
     TargetID:
       name: id
@@ -1113,6 +1142,57 @@ components:
               id: { type: integer, format: int64 }
               uid: { type: string }
               name: { type: string }
+    Site:
+      type: object
+      required: [id, name, self, role, status, version, last_seen, last_report_at, target_count]
+      properties:
+        id: { type: integer, format: int64, description: 0 for this host. }
+        name: { type: string }
+        self: { type: boolean }
+        role: { type: string }
+        status: { type: string, enum: [online, delayed, offline] }
+        version: { type: string }
+        addr: { type: string }
+        last_seen: { type: integer, format: int64 }
+        last_report_at: { type: integer, format: int64 }
+        applied_revision: { type: integer, format: int64 }
+        target_count: { type: integer }
+    ReportPayload:
+      type: object
+      required: [protocol, targets, rounds]
+      properties:
+        protocol: { type: integer }
+        targets_complete: { type: boolean }
+        dropped: { type: integer, format: int64, description: Rounds the follower gave up on since its last successful report. }
+        targets:
+          type: array
+          items:
+            type: object
+            required: [uid, name, type, host, port, interval_sec, pace, origin]
+            properties:
+              uid: { type: string }
+              name: { type: string }
+              type: { type: string }
+              host: { type: string }
+              port: { type: integer }
+              interval_sec: { type: integer }
+              pace: { type: string }
+              group: { type: string }
+              origin: { type: string, enum: [local, synced] }
+        rounds:
+          type: array
+          items:
+            type: object
+            required: [uid, t, s, r]
+            properties:
+              uid: { type: string }
+              t: { type: integer, format: int64 }
+              s: { type: integer, description: Packets sent. }
+              r: { type: integer, description: Replies received. }
+              ms: { type: array, items: { type: number } }
+              b: { type: boolean }
+              z: { type: number }
+              e: { type: string }
     Series:
       type: object
       required: [tier]

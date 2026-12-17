@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"math"
+	"mime"
 	"net/http"
 	"os"
 	"sort"
@@ -193,6 +194,9 @@ func (c *Cluster) reportOnce(store *Store) (int, error) {
 		// The leader has the data; re-sending is idempotent (REPLACE), so a
 		// failed mark only costs a duplicate batch, never a loss.
 		log.Printf("cluster: mark reported: %v", err)
+		// Returned, not swallowed: a full batch that "succeeded" would be sent
+		// again at once by the drain loop, over and over, until the mark works.
+		return 0, fmt.Errorf("mark reported: %w", err)
 	}
 	if payload.Dropped > 0 {
 		store.clearReportDropped()
@@ -490,15 +494,21 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 }
 
 func (s *Store) deleteNodeData(nodeID int64) {
-	s.db.Exec(`DELETE FROM node_rounds WHERE node_id = ?`, nodeID)
-	s.db.Exec(`DELETE FROM node_targets WHERE node_id = ?`, nodeID)
+	for _, q := range []string{`DELETE FROM node_rounds WHERE node_id = ?`, `DELETE FROM node_targets WHERE node_id = ?`} {
+		if _, err := s.db.Exec(q, nodeID); err != nil {
+			log.Printf("cluster: deleting data of node %d: %v", nodeID, err)
+		}
+	}
 }
 
 func (s *Store) retainNodeRounds(cut int64) {
-	if res, err := s.db.Exec(`DELETE FROM node_rounds WHERE t < ?`, cut); err == nil {
-		if n, _ := res.RowsAffected(); n > 0 {
-			log.Printf("retention: dropped %d follower rounds older than cutoff", n)
-		}
+	res, err := s.db.Exec(`DELETE FROM node_rounds WHERE t < ?`, cut)
+	if err != nil {
+		log.Printf("retention: follower rounds: %v", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		log.Printf("retention: dropped %d follower rounds older than cutoff", n)
 	}
 }
 
@@ -746,9 +756,20 @@ func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusUnauthorized, "node token is not valid (revoked, or never issued here)")
 		return
 	}
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		jsonErr(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
+		return
+	}
 	var p reportPayload
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, reportBodyMax))
+	// Unknown fields are let through on purpose: a follower one release newer
+	// may send more than this leader reads, within the same protocol number.
 	if err := dec.Decode(&p); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			jsonErr(w, http.StatusRequestEntityTooLarge, "request body is too large")
+			return
+		}
 		jsonErr(w, http.StatusBadRequest, "bad report JSON: "+err.Error())
 		return
 	}
@@ -767,7 +788,7 @@ func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
 	accepted, dropped, err := a.store.applyReport(node.ID, p, time.Now())
 	if err != nil {
 		log.Printf("cluster: apply report from node %d: %v", node.ID, err)
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	if dropped > 0 {
@@ -787,7 +808,7 @@ func (a *webApp) handleSites(w http.ResponseWriter, r *http.Request) {
 	}
 	sites, err := a.store.listSites(role, len(a.run.Targets()), time.Now())
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	writeJSON(w, sites)
@@ -802,8 +823,10 @@ func (a *webApp) handleSeriesPeers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	currentID, _ := strconv.ParseInt(q.Get("node"), 10, 64)
-	from, _ := strconv.ParseInt(q.Get("from"), 10, 64)
-	to, _ := strconv.ParseInt(q.Get("to"), 10, 64)
+	from, to, ok := rangeParams(w, q)
+	if !ok {
+		return
+	}
 	if from == 0 || to == 0 {
 		minutes, _ := strconv.Atoi(q.Get("minutes"))
 		if minutes <= 0 || minutes > maxDays*1440 {
@@ -819,7 +842,7 @@ func (a *webApp) handleSeriesPeers(w http.ResponseWriter, r *http.Request) {
 	}
 	sites, err := a.store.listSites(role, len(a.run.Targets()), time.Now())
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	for _, s := range sites {

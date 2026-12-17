@@ -351,7 +351,7 @@ func (a *webApp) handleCluster(w http.ResponseWriter, r *http.Request) {
 	case roleLeader:
 		nodes, err := a.store.clusterNodes()
 		if err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+			internalErr(w, err)
 			return
 		}
 		writeJSON(w, map[string]any{"role": roleLeader, "revision": a.store.clusterRevision(),
@@ -359,7 +359,7 @@ func (a *webApp) handleCluster(w http.ResponseWriter, r *http.Request) {
 	default:
 		stopped, err := a.store.stoppedTargets()
 		if err != nil {
-			jsonErr(w, http.StatusInternalServerError, err.Error())
+			internalErr(w, err)
 			return
 		}
 		writeJSON(w, map[string]any{"role": roleFollower, "leader": c.file.Leader, "node_name": c.file.NodeName,

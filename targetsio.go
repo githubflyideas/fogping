@@ -242,7 +242,7 @@ func exportFilename(app string, now time.Time) string {
 func serveTargetsExport(w http.ResponseWriter, store *Store, app string) {
 	ts, err := store.ActiveTargets()
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	now := time.Now()
@@ -277,7 +277,7 @@ func serveTargetsImport(w http.ResponseWriter, r *http.Request, store *Store, ru
 	}
 	existing, err := store.TargetNames()
 	if err != nil {
-		jsonErr(w, http.StatusInternalServerError, err.Error())
+		internalErr(w, err)
 		return
 	}
 	p, err := planImport(body, existing)
@@ -303,7 +303,7 @@ func serveTargetsImport(w http.ResponseWriter, r *http.Request, store *Store, ru
 				return
 			}
 			log.Printf("targets: import failed, nothing applied: %v", err)
-			jsonErr(w, http.StatusInternalServerError, "import failed, nothing was applied: "+err.Error())
+			jsonErr(w, http.StatusInternalServerError, "import failed, nothing was applied (see the log)")
 			return
 		}
 		if err := run.Reload(); err != nil {
