@@ -3,6 +3,18 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.5 - 2026-12-17
+
+- Follower dashboard correctness: the hover detail now requests the
+  follower node's series (it previously showed the leader's same-name
+  target) and caches per site; series and summary responses that
+  arrive after switching sites are no longer cached or drawn under
+  the new site; the popup probe interval comes from the follower's
+  own summary (`interval_sec`/`pace`) instead of the leader's local
+  config. Report batches read the target snapshot and unreported
+  rounds in one transaction, and rounds the leader drops are logged
+  on the follower instead of passing silently.
+
 ## 1.8.4 - 2026-12-17
 
 - Follower dashboard targets now get unique non-zero summary IDs and

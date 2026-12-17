@@ -993,6 +993,8 @@ components:
         group: { type: string }
         type: { type: string }
         addr: { type: string }
+        interval_sec: { type: integer, description: Probe interval on the reporting node; present on follower summaries. }
+        pace: { type: string, description: Probe pace on the reporting node; present on follower summaries. }
         status: { type: string, enum: [down, loss, jitter, ok, nodata] }
         probe_error: { type: string }
         p50: { type: [number, "null"] }

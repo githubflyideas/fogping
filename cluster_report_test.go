@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -89,6 +92,9 @@ func TestFollowerReportingAndSites(t *testing.T) {
 			t.Fatalf("follower summary target must have a unique non-zero ID, got %+v", sum.Targets)
 		}
 		seenIDs[it.ID] = true
+		if it.IntervalSec != 3600 {
+			t.Fatalf("follower summary must carry the follower interval, got %+v", it)
+		}
 	}
 
 	// 3. GET /api/series?target=alpha&node=<id> returns follower round.
@@ -137,5 +143,42 @@ func TestFollowerReportingAndSites(t *testing.T) {
 	must(h.leader.db.QueryRow(`SELECT COUNT(*) FROM node_rounds WHERE node_id = ?`, sites[1].ID).Scan(&cnt))
 	if cnt != 0 {
 		t.Fatalf("expected 0 node_rounds after revoke, got %d", cnt)
+	}
+}
+
+// The leader's report ack carries accepted/dropped counts; a dropped round
+// must be visible in the follower log, never silent.
+func TestReportOnceLogsLeaderDropped(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"accepted":1,"dropped":3}`))
+	}))
+	defer srv.Close()
+	store := newTestStore(t)
+	tgt, err := store.CreateTarget(tcpTarget("alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := NewRunner(ProbeCfg{IntervalSec: 60, Packets: 1, TimeoutMs: 50}, store, NewDetector(store))
+	defer run.apply(nil)
+	if err := run.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Append(tgt.Name, Round{T: time.Now().Unix() - 10, S: 4, R: 4, MS: []float64{1, 2, 3, 4}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(prev) })
+	c := newFollower(clusterFile{Leader: srv.URL, Token: "tok"})
+	if _, err := c.reportOnce(store); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), "leader dropped 3 of 1 rounds (accepted 1)") {
+		t.Fatalf("expected dropped-count log line, got %q", buf.String())
 	}
 }

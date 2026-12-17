@@ -182,6 +182,13 @@ func (c *Cluster) reportOnce(store *Store) (int, error) {
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("leader: %s", apiErrorText(resp.StatusCode, body))
 	}
+	var ack struct {
+		Accepted int `json:"accepted"`
+		Dropped  int `json:"dropped"`
+	}
+	if err := json.Unmarshal(body, &ack); err == nil && ack.Dropped > 0 {
+		log.Printf("cluster: report: leader dropped %d of %d rounds (accepted %d)", ack.Dropped, len(payload.Rounds), ack.Accepted)
+	}
 	if err := store.markReported(keys); err != nil {
 		// The leader has the data; re-sending is idempotent (REPLACE), so a
 		// failed mark only costs a duplicate batch, never a loss.
@@ -219,7 +226,13 @@ func (s *Store) collectReportBatch(floor int64, limit int) (reportPayload, []rep
 	}
 	out.Dropped = s.getReportDropped()
 
-	trows, err := s.db.Query(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return out, nil, err
+	}
+	defer tx.Rollback()
+
+	trows, err := tx.Query(`
 		SELECT uid, name, type, host, port, interval_sec, pace, grp, origin
 		  FROM targets WHERE active = 1 AND uid != '' ORDER BY id`)
 	if err != nil {
@@ -239,7 +252,7 @@ func (s *Store) collectReportBatch(floor int64, limit int) (reportPayload, []rep
 	}
 	trows.Close()
 
-	rows, err := s.db.Query(`
+	rows, err := tx.Query(`
 		SELECT r.target_id, t.uid, r.t, r.sent, r.recv, r.samples, r.burst, r.z, r.err
 		  FROM rounds r
 		  JOIN targets t ON t.id = r.target_id
@@ -690,7 +703,7 @@ func buildNodeSummary(store *Store, nodeID int64, win time.Duration, now time.Ti
 		if id == 0 {
 			id = int64(i + 1)
 		}
-		it := summaryItem{ID: id, UID: t.UID, Name: t.Name, Group: t.Group, Type: t.Type, Addr: targetAddr(t)}
+		it := summaryItem{ID: id, UID: t.UID, Name: t.Name, Group: t.Group, Type: t.Type, Addr: targetAddr(t), IntervalSec: t.IntervalSec, Pace: t.Pace}
 		it.Status = targetStatus(since(day, now.Add(-4*time.Hour).Unix()))
 		_, it.ProbeError = latestState(day)
 		fillWindow(&it, since(day, now.Add(-win).Unix()))
