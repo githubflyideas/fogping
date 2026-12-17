@@ -115,6 +115,18 @@
                 border-radius:var(--radius-md); color:var(--ink); text-decoration:none; font-size:13px; }
   .side a.nav:hover { background:var(--surface-2); }
   .side a.nav[aria-current="page"] { background:var(--signal-soft); color:var(--signal-text); font-weight:600; }
+  .side .nav-row { display:flex; align-items:center; }
+  .side .nav-row a.nav { flex:1; min-width:0; }
+  .side .nav-toggle { flex:none; width:28px; height:28px; margin-right:2px; border:0; border-radius:var(--radius-md);
+                      background:none; color:var(--ink-muted); cursor:pointer; font-size:16px; line-height:1; }
+  .side .nav-toggle:hover { background:var(--surface-2); color:var(--ink); }
+  .side .site-list { display:flex; flex-direction:column; margin:2px 0 4px 12px; padding-left:8px; border-left:1px solid var(--line); }
+  .side .site-item { display:flex; align-items:center; gap:6px; height:28px; padding:0 8px; border:0; border-radius:var(--radius-md);
+                     background:none; color:var(--ink); cursor:pointer; font-size:13px; text-align:left; min-width:0; }
+  .side .site-item:hover { background:var(--surface-2); }
+  .side .site-item[aria-current="true"] { background:var(--signal-soft); color:var(--signal-text); font-weight:600; }
+  .side .site-item .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .side .site-item .st { margin-left:auto; font-size:11px; color:var(--ink-muted); white-space:nowrap; }
   .side .count { margin-left:auto; font-family:var(--font-mono); font-size:12px; padding:0 6px; border-radius:var(--radius-sm);
                  background:var(--crit-bg); color:var(--crit-text); }
   .side .foot { margin-top:auto; padding:var(--space-3); border-top:1px solid var(--line);
@@ -244,6 +256,8 @@
     .side { width:100%; border-right:0; border-bottom:1px solid var(--line); padding:var(--space-2) var(--space-3);
             position:static; height:auto; flex-direction:row; flex-wrap:wrap; gap:var(--space-1); }
     .side .foot { display:none; }
+    .side .nav-row { flex:none; }
+    .side .site-list { flex-basis:100%; flex-direction:row; flex-wrap:wrap; margin:0; padding-left:0; border-left:0; }
     main { padding:var(--space-3); }
   }
 </style>
@@ -270,7 +284,11 @@
   <nav class="side" aria-label="Main">
     <a class="nav" href="#/" data-route="dash" data-i18n="navDash">Dashboard</a>
     <a class="nav" href="#/targets" data-route="targets" data-i18n="navTargets">Targets</a>
-    <a class="nav" href="#/sites" data-route="sites" data-i18n="navSites">Sites</a>
+    <div class="nav-row">
+      <a class="nav" href="#/" data-route="sites" id="sitesNav"><span data-i18n="navSites">Sites</span></a>
+      <button class="nav-toggle" id="sitesToggle" type="button" aria-expanded="false" aria-controls="siteList" aria-label="Sites">+</button>
+    </div>
+    <div class="site-list" id="siteList" hidden></div>
     <a class="nav" href="#/anomalies" data-route="anom"><span data-i18n="navAnom">Anomalies</span><span class="count" id="anomCount" hidden></span></a>
     <a class="nav" href="#/settings" data-route="settings" data-i18n="navSettings">Settings</a>
     <div class="foot">
@@ -291,7 +309,6 @@
           <p class="sum" id="dashSum"></p>
         </div>
         <div class="right">
-          <select class="field" id="siteSel" aria-label="Site"></select>
           <div class="legend" aria-hidden="true">
             <span><i class="lo"></i>p10–p90</span>
             <span><i class="li"></i>p25–p75</span>
@@ -1088,7 +1105,9 @@ function renderDash() {
   empty.hidden = shown.length > 0;
   empty.textContent = list.length ? T('noMatch', query) : (info.editable ? T('noTargetsEdit') : T('noTargets'));
   const bad = list.filter(t => BAD.includes(t.status)).length;
-  $('dashSum').textContent = summaryAt ? T(bad ? 'dashSumAnom' : 'dashSum', list.length, range, hhmm(summaryAt / 1000), bad) : '';
+  const cur = sites.find(st => st.id === currentSite);
+  const siteName = cur ? (cur.self ? `${cur.name} (${T('siteSelf')})` : cur.name) : T('siteSelf');
+  $('dashSum').textContent = summaryAt ? `${siteName} · ` + T(bad ? 'dashSumAnom' : 'dashSum', list.length, range, hhmm(summaryAt / 1000), bad) : siteName;
   document.querySelectorAll('#range button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.r === range)));
 }
 
@@ -1664,20 +1683,34 @@ function applyRoute() {
   if (openP) closePop(openP);
   renderAll();
 }
+let sitesOpen = false;
 function renderSiteSelect() {
-  const sel = $('siteSel');
-  if (!sel) return;
+  const listEl = $('siteList');
+  if (!listEl) return;
   const list = sites.length ? sites : [{ id: 0, name: T('siteSelf'), self: true, status: 'online' }];
-  sel.replaceChildren();
+  listEl.replaceChildren();
   list.forEach(st => {
-    const o = el('option', '', st.self ? `${st.name} (${T('siteSelf')})` : st.name);
-    o.value = String(st.id);
-    if (st.id === currentSite) o.selected = true;
-    sel.append(o);
+    const b = el('button', 'site-item');
+    b.type = 'button';
+    if (st.id === currentSite) b.setAttribute('aria-current', 'true');
+    b.append(el('span', 'site-dot ' + (st.status || 'offline')),
+      el('span', 'nm', st.self ? `${st.name} (${T('siteSelf')})` : st.name));
+    b.title = (st.self ? `${st.name} (${T('siteSelf')})` : st.name) + ' · ' + T('site_' + (st.status || 'offline'));
+    b.addEventListener('click', () => setSite(st.id));
+    listEl.append(b);
   });
+  listEl.hidden = !sitesOpen;
+  const tg = $('sitesToggle');
+  tg.textContent = sitesOpen ? '−' : '+';
+  tg.setAttribute('aria-expanded', String(sitesOpen));
+}
+function toggleSites(open) {
+  sitesOpen = open === undefined ? !sitesOpen : open;
+  renderSiteSelect();
 }
 function setSite(id) {
   currentSite = Number(id) || 0;
+  sitesOpen = true;
   for (const p of panels.values()) { io.unobserve(p.wrap); p.wrap.remove(); }
   panels.clear();
   if (openP) closePop(openP);
@@ -1724,7 +1757,8 @@ function renderAll() {
 }
 function setQuery(v) { query = v.trim(); $('q').value = v; renderAll(); }
 $('q').addEventListener('input', () => { query = $('q').value.trim(); renderAll(); });
-$('siteSel').addEventListener('change', () => setSite($('siteSel').value));
+$('sitesToggle').addEventListener('click', () => toggleSites());
+$('sitesNav').addEventListener('click', e => { e.preventDefault(); toggleSites(); });
 document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
   range = b.dataset.r; localStorage.setItem('fp_range', range);
   renderDash();

@@ -107,7 +107,7 @@ idle follower stays "online" — and a target deleted or stopped on the
 follower disappears from the leader's view of that site, history included.
 
 Local targets report too, not only synced ones: their names, hosts and
-rounds gather on the leader. That is the point of the Sites page, but know
+rounds gather on the leader. That is the point of the Sites list, but know
 it before adding a private target to a follower.
 
 Details worth knowing:
@@ -126,8 +126,10 @@ Details worth knowing:
   The anomalies page still shows this host only.
 - Revoking a node deletes its reported targets and rounds on the leader.
 
-The leader's web UI gains a **Sites** page (each site's status, version and
-target count), a site selector on the dashboard, and an "other nodes"
+In the leader's web UI, **Sites** in the sidebar expands (the + next to
+it) into the site list; picking a site shows that site's dashboard charts
+on the right directly. The sites table (status, version, target count)
+stays at `#/sites`, and an "other nodes"
 expansion on a chart that draws the same target from the other sites on a
 shared axis. fogping still never alerts: site status is display only.
 
