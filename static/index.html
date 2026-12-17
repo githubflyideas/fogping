@@ -544,7 +544,7 @@ const DICT = {
     probeEvery: '每 {0} s · {1}', rule: '最近一轮无响应：不可达；连续 3 轮丢包：丢包；p95 或抖动超出 4 小时基线 3.5σ：抖动',
     anomSum: '当前处于异常状态的目标。FOGPING 仅记录，不告警。', anomNone: '所有目标运行正常。',
     colTarget: '目标', colAddr: '地址', colLoss: '丢包', colBursts: '突发', colName: '名称', colType: '协议', colGroup: '分组', colInterval: '间隔',
-    tgtSum: '{0} 个目标', export: '导出', import: '导入…', readOnly: '只读模式：以 --edit 启动后方可增删改目标。',
+    tgtSum: '{0} 个目标', tgtSumLocal: '{0} 个目标（当前编辑本机目标）', export: '导出', import: '导入…', readOnly: '只读模式：以 --edit 启动后方可增删改目标。',
     phHost: '主机或 IP', phPort: '端口', phName: '名称（可选）', phGroup: '分组（可选）', phPace: '节奏', phIv: '间隔秒数（优先于节奏）', phIvShort: '间隔 (s)',
     optional: '（可选）', add: '添加', save: '保存', cancel: '取消', del: '删除', fromPace: '（节奏）',
     confirmDel: '停止探测「{0}」？\n历史数据将保留；以同名重新添加后自动续接。',
@@ -611,7 +611,7 @@ const DICT = {
     probeEvery: '{0} 秒ごと · {1}', rule: '最新の周期に応答なし = 到達不能、3 周期連続ロス = ロス、p95 か揺らぎが 4 時間のベースラインより 3.5σ 高い = 揺らぎ',
     anomSum: '現在異常の状態にあるターゲットです。FOGPING は記録だけで、通知はしません。', anomNone: '現在すべてのターゲットが正常です。',
     colTarget: 'ターゲット', colAddr: 'アドレス', colLoss: 'ロス', colBursts: 'バースト', colName: '名前', colType: 'プロトコル', colGroup: 'グループ', colInterval: '間隔',
-    tgtSum: '{0} ターゲット', export: 'エクスポート', import: 'インポート…', readOnly: '読み取り専用です。ターゲットの変更は fogping を --edit で起動すると使えます。',
+    tgtSum: '{0} ターゲット', tgtSumLocal: '{0} ターゲット（このホストの設定）', export: 'エクスポート', import: 'インポート…', readOnly: '読み取り専用です。ターゲットの変更は fogping を --edit で起動すると使えます。',
     phHost: 'ホストまたは IP', phPort: 'ポート', phName: '名前（任意）', phGroup: 'グループ（任意）', phPace: 'ペース', phIv: '間隔の秒数（ペースより優先）', phIvShort: '間隔 (s)',
     optional: '（任意）', add: '追加', save: '保存', cancel: 'キャンセル', del: '削除', fromPace: '（ペース）',
     confirmDel: '「{0}」の計測を止めますか？\n履歴は残り、同じ名前で追加し直すと続きから表示されます。',
@@ -678,7 +678,7 @@ const DICT = {
     probeEvery: 'every {0} s · {1}', rule: 'latest round got no reply = down; loss in 3 rounds in a row = loss; p95 or jitter 3.5σ above the last 4 hours = jitter',
     anomSum: 'Targets in an anomalous state now. FOGPING records, it does not notify.', anomNone: 'All targets are healthy.',
     colTarget: 'Target', colAddr: 'Address', colLoss: 'Loss', colBursts: 'Bursts', colName: 'Name', colType: 'Protocol', colGroup: 'Group', colInterval: 'Interval',
-    tgtSum: '{0} targets', export: 'Export', import: 'Import…', readOnly: 'Read-only: start fogping with --edit to add, change or remove targets.',
+    tgtSum: '{0} targets', tgtSumLocal: '{0} targets (this host)', export: 'Export', import: 'Import…', readOnly: 'Read-only: start fogping with --edit to add, change or remove targets.',
     phHost: 'host or IP', phPort: 'port', phName: 'name (optional)', phGroup: 'group (optional)', phPace: 'Pace', phIv: 'Interval in seconds (overrides pace)', phIvShort: 'interval (s)',
     optional: ' (optional)', add: 'Add', save: 'Save', cancel: 'Cancel', del: 'Delete', fromPace: ' (pace)',
     confirmDel: 'Stop probing "{0}"?\nIts history is kept and resumes if a target of the same name is added again.',
@@ -996,7 +996,8 @@ function drawChart(svg, m, uid, forceMax) {
 }
 
 // ---- dashboard -------------------------------------------------------------------
-const panels = new Map(); // target id -> panel
+const panels = new Map(); // target uid (or id) -> panel
+const panelKey = it => it.uid || String(it.id);
 let io = null;
 const queue = []; let running = 0;
 
@@ -1026,14 +1027,15 @@ function makePanel(item) {
   fp.append(head, svg, note);
   wrap.append(fp);
   const p = { wrap, fp, hName, hState, svg, note, item };
-  panels.set(item.id, p);
+  panels.set(panelKey(item), p);
   // Details only on hover (or keyboard focus): a card floats around the chart,
   // over its neighbours, without pushing the layout.
   let tOpen = 0;
   wrap.addEventListener('mouseenter', () => { clearTimeout(tOpen); tOpen = setTimeout(() => openPop(p), 140); });
-  wrap.addEventListener('mouseleave', () => { clearTimeout(tOpen); closePop(p); });
+  wrap.addEventListener('mouseleave', () => { clearTimeout(tOpen); if (!p.pinned) closePop(p); });
+  fp.addEventListener('click', () => { if (!p.pop) openPop(p); });
   fp.addEventListener('focus', () => openPop(p));
-  wrap.addEventListener('focusout', e => { if (!wrap.contains(e.relatedTarget)) closePop(p); });
+  wrap.addEventListener('focusout', e => { if (!p.pinned && !wrap.contains(e.relatedTarget)) closePop(p); });
   wrap.addEventListener('keydown', e => { if (e.key === 'Escape') closePop(p); });
   io.observe(wrap);
   return p;
@@ -1069,7 +1071,7 @@ function pump() {
     loadSeries(p).finally(() => {
       const next = p.wantRange;
       p.queuedRange = ''; p.wantRange = ''; running--;
-      if (next && next === range && p.visible && panels.get(p.item.id) === p) enqueue(p);
+      if (next && next === range && p.visible && panels.get(panelKey(p.item)) === p) enqueue(p);
       pump();
     });
   }
@@ -1085,7 +1087,7 @@ async function loadSeries(p) {
   } catch (e) {
     series.set(`${currentSite}|${name}|${r}`, { at: Date.now(), error: e.message });
   }
-  if (r === range && panels.get(p.item.id) === p) drawPanel(p);
+  if (r === range && panels.get(panelKey(p.item)) === p) drawPanel(p);
 }
 
 function renderDash() {
@@ -1093,10 +1095,11 @@ function renderDash() {
   const shown = list.filter(matches);
   const box = $('panels'), seen = new Set();
   shown.forEach(it => {
-    let p = panels.get(it.id);
-    if (p && p.item.name !== it.name) { io.unobserve(p.wrap); p.wrap.remove(); panels.delete(it.id); p = null; }
+    const pk = panelKey(it);
+    let p = panels.get(pk);
+    if (p && p.item.name !== it.name) { io.unobserve(p.wrap); p.wrap.remove(); panels.delete(pk); p = null; }
     if (!p) p = makePanel(it);
-    p.item = it; seen.add(it.id);
+    p.item = it; seen.add(pk);
     box.append(p.wrap); // worst first: the order of /api/summary
     drawPanel(p);
   });
@@ -1115,9 +1118,13 @@ function renderDash() {
 let openP = null;
 function closePop(p) {
   if (!p.pop) return;
+  p.pinned = false;
   p.pop.remove(); p.pop = null; p.wrap.classList.remove('open');
   if (openP === p) openP = null;
 }
+document.addEventListener('click', e => {
+  if (openP && openP.pinned && !openP.wrap.contains(e.target)) closePop(openP);
+});
 function metric(label, value, sub, cls) {
   const m = el('div', 'm');
   m.append(el('div', 'l', label), el('div', 'v' + (cls ? ' ' + cls : ''), value), el('div', 's', sub || ''));
@@ -1141,7 +1148,8 @@ function openPop(p) {
   let peersBox = null;
   if (it.uid) {
     const peerBtn = button(T('otherNodes'), '', async () => {
-      if (peersBox && !peersBox.hidden) { peersBox.hidden = true; return; }
+      if (peersBox && !peersBox.hidden) { peersBox.hidden = true; p.pinned = false; return; }
+      p.pinned = true;
       if (!peersBox) {
         peersBox = el('div', 'peers');
         pop.append(peersBox);
@@ -1301,7 +1309,7 @@ function renderTargets() {
   });
   $('thOrigin').hidden = !isFollower();
   renderFollowerCards();
-  $('tgtSum').textContent = T('tgtSum', cfgs.length);
+  $('tgtSum').textContent = currentSite > 0 ? T('tgtSumLocal', cfgs.length) : T('tgtSum', cfgs.length);
   $('tgtForm').hidden = !info.editable; $('ieImport').hidden = !info.editable; $('dropHint').hidden = !info.editable;
   $('roHint').hidden = info.editable !== false;
 }

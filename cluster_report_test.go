@@ -83,6 +83,13 @@ func TestFollowerReportingAndSites(t *testing.T) {
 	if len(sum.Targets) != 2 {
 		t.Fatalf("expected 2 targets in follower summary, got %+v", sum.Targets)
 	}
+	seenIDs := map[int64]bool{}
+	for _, it := range sum.Targets {
+		if it.ID == 0 || seenIDs[it.ID] {
+			t.Fatalf("follower summary target must have a unique non-zero ID, got %+v", sum.Targets)
+		}
+		seenIDs[it.ID] = true
+	}
 
 	// 3. GET /api/series?target=alpha&node=<id> returns follower round.
 	req = httptest.NewRequest("GET", "/api/series?target=alpha&minutes=60&node="+nodeID, nil)

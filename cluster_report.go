@@ -684,9 +684,13 @@ func buildNodeSummary(store *Store, nodeID int64, win time.Duration, now time.Ti
 	out := Summary{Window: int64(win / time.Second), Counts: map[string]int{}, Targets: []summaryItem{}}
 	from24 := now.Add(-24 * time.Hour).Unix()
 	to := now.Unix()
-	for _, t := range ts {
+	for i, t := range ts {
 		day := store.readNodeRounds(context.Background(), nodeID, t.UID, from24, to)
-		it := summaryItem{ID: t.ID, UID: t.UID, Name: t.Name, Group: t.Group, Type: t.Type, Addr: targetAddr(t)}
+		id := t.ID
+		if id == 0 {
+			id = int64(i + 1)
+		}
+		it := summaryItem{ID: id, UID: t.UID, Name: t.Name, Group: t.Group, Type: t.Type, Addr: targetAddr(t)}
 		it.Status = targetStatus(since(day, now.Add(-4*time.Hour).Unix()))
 		_, it.ProbeError = latestState(day)
 		fillWindow(&it, since(day, now.Add(-win).Unix()))
