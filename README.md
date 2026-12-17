@@ -1,5 +1,7 @@
 <p align="center"><img src="docs/brand/fogping-logo-light.png" alt="fogping" width="560"></p>
 
+<p align="center">🌐 <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.fr.md">Français</a> · <a href="README.ru.md">Русский</a></p>
+
 > ### A SmokePing-like network latency tool.
 > **One binary, embedded SQLite, Web UI — just download and run.**
 >
@@ -21,7 +23,7 @@
 **Step 1 — download and start it** (Linux x86-64, one command):
 
 ```bash
-mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.8.6/fogping-v1.8.6-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
+mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.8.7/fogping-v1.8.7-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
 ```
 
 **Step 2 — open it.** Go to <http://localhost:8518>. A demo target
@@ -113,7 +115,7 @@ Everything else lives in the **[full guide](docs/GUIDE.md)**:
 [HTTP API](docs/API.md) ([OpenAPI 3.1](docs/openapi.yaml)) ·
 [build from source](docs/GUIDE.md#build-from-source)
 
-🌐 [English / 中文 / Español / Français / Português / Deutsch / Русский / 日本語 / 한국어 / Bahasa Indonesia / Tiếng Việt / العربية / हिन्दी / বাংলা / اردو / Türkçe / ไทย](docs/LANGUAGES.md)
+🌐 **English** · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [العربية](README.ar.md) · [Français](README.fr.md) · [Русский](README.ru.md) · [more languages](docs/LANGUAGES.md)
 
 ---
 

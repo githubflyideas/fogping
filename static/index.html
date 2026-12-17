@@ -248,16 +248,36 @@
   .peer-head .peer-meta { margin-left:auto; font-size:12px; color:var(--ink-muted); font-family:var(--font-mono); }
   .peer-empty { font-size:12px; color:var(--ink-muted); padding:var(--space-2) 0; }
 
+  /* Long-word languages (es/fr/ru) and RTL (ar): labels may wrap instead
+     of overflowing fixed-height controls; logical margins mirror in RTL. */
+  .btn { min-height:var(--row-height); height:auto; white-space:normal; text-align:center; line-height:16px; padding-top:4px; padding-bottom:4px; }
+  .side a.nav { min-height:32px; height:auto; padding-top:4px; padding-bottom:4px; overflow-wrap:anywhere; }
+  .side .count, .side .site-item .st, .head .right, .fp-pop .acts, .peer-head .peer-meta { margin-left:0; margin-inline-start:auto; }
+  .search { margin-left:0; margin-inline-start:var(--space-4); }
+  .side { border-right:0; border-inline-end:1px solid var(--line); }
+  .side .site-list { margin-left:0; margin-inline-start:12px; padding-left:0; padding-inline-start:8px; border-left:0; border-inline-start:1px solid var(--line); }
+  .side .site-item { text-align:start; min-height:28px; height:auto; }
+  .tabs { flex-wrap:wrap; }
+  .tabs a { white-space:nowrap; }
+  .m .l, .m .s { white-space:normal; overflow-wrap:anywhere; }
+  table.t th { white-space:normal; overflow-wrap:anywhere; text-align:start; }
+  table.t td.act { text-align:end; }
+  .set { grid-template-columns:minmax(120px,auto) 1fr; }
+  .topbar { flex-wrap:wrap; height:auto; min-height:var(--topbar-height); padding-top:6px; padding-bottom:6px; row-gap:6px; }
+  .run { white-space:normal; }
+  [dir="rtl"] .mono, [dir="rtl"] .probe, [dir="rtl"] input[type="search"] { direction:ltr; unicode-bidi:embed; }
+  [dir="rtl"] .search { text-align:right; }
+
   @media (max-width: 860px) {
     .topbar { gap:var(--space-2); padding:0 var(--space-3); }
     .topbar .probe, .topbar .sp { display:none; }
-    .search { flex:1; min-width:0; width:auto; margin-left:0; }
+    .search { flex:1; min-width:0; width:auto; margin-inline-start:0; }
     .shell { flex-direction:column; }
-    .side { width:100%; border-right:0; border-bottom:1px solid var(--line); padding:var(--space-2) var(--space-3);
+    .side { width:100%; border-inline-end:0; border-bottom:1px solid var(--line); padding:var(--space-2) var(--space-3);
             position:static; height:auto; flex-direction:row; flex-wrap:wrap; gap:var(--space-1); }
     .side .foot { display:none; }
     .side .nav-row { flex:none; }
-    .side .site-list { flex-basis:100%; flex-direction:row; flex-wrap:wrap; margin:0; padding-left:0; border-left:0; }
+    .side .site-list { flex-basis:100%; flex-direction:row; flex-wrap:wrap; margin:0; padding-inline-start:0; border-inline-start:0; }
     main { padding:var(--space-3); }
   }
 </style>
@@ -273,9 +293,13 @@
   <span class="sp"></span>
   <label class="sr-only" for="lang" data-i18n="language">Language</label>
   <select class="field" id="lang">
-    <option value="zh">中文</option>
-    <option value="ja">日本語</option>
     <option value="en">English</option>
+    <option value="zh">简体中文</option>
+    <option value="es">Español</option>
+    <option value="ar">العربية</option>
+    <option value="fr">Français</option>
+    <option value="ru">Русский</option>
+    <option value="ja">日本語</option>
   </select>
   <span class="run" id="run" role="status"><i aria-hidden="true"></i><span id="runText"></span></span>
 </header>
@@ -376,7 +400,7 @@
           <label class="sr-only" for="fPace" data-i18n="phPace">Pace</label>
           <select class="field" id="fPace"><option value="normal">normal · 60 s</option><option value="fast">fast · 15 s</option><option value="slow">slow · 300 s</option></select>
           <label class="sr-only" for="fIv" data-i18n="phIv">Interval in seconds (overrides pace)</label>
-          <input class="field mono" id="fIv" type="number" min="1" max="86400" data-i18n-ph="phIvShort" placeholder="interval (s)" style="width:112px">
+          <input class="field mono" id="fIv" type="number" min="1" max="86400" data-i18n-ph="phIvShort" placeholder="interval (s)" style="width:140px">
           <span id="fOpts" class="row"></span>
           <button class="btn primary" id="fSave" type="submit" data-i18n="add">Add</button>
           <button class="btn" id="fCancel" type="button" hidden data-i18n="cancel">Cancel</button>
@@ -424,7 +448,7 @@
         <div class="set">
           <label for="lang2" data-i18n="language">Language</label>
           <select class="field" id="lang2" style="width:160px">
-            <option value="zh">中文</option><option value="ja">日本語</option><option value="en">English</option>
+            <option value="en">English</option><option value="zh">简体中文</option><option value="es">Español</option><option value="ar">العربية</option><option value="fr">Français</option><option value="ru">Русский</option><option value="ja">日本語</option>
           </select>
         </div>
       </div>
@@ -722,16 +746,285 @@ const DICT = {
     brandTitle: 'Header and footer', brandHint: 'Shown as plain text at the top and bottom of every page.', brandHead: 'Header', brandFoot: 'Footer', brandSaved: 'Saved.',
     recordOnly: 'FOGPING records anomalies in the interface and its log; it sends no notifications. For alerting, have Zabbix pull the data.',
   },
+  es: {
+    skip: 'Saltar al contenido', search: 'Buscar', searchPh: 'Buscar objetivos, direcciones, grupos', language: 'Idioma',
+    run: 'Sondeando', runBad: 'Conexión perdida', navDash: 'Panel', navTargets: 'Objetivos', navSites: 'Sitios', navAnom: 'Anomalías', navSettings: 'Ajustes',
+    sitesSum: '{0} sitio(s)', colSite: 'Sitio', colRole: 'Rol', colVer: 'Versión', colLastReport: 'Último informe', roleLeader: 'Líder', roleFollower: 'Seguidor', roleNone: 'Independiente',
+    siteSelf: 'Este equipo', site_online: 'En línea', site_delayed: 'Retrasado', site_offline: 'Sin conexión',
+    otherNodes: 'Otros nodos', peersLoading: 'Cargando otros sitios…', peersNone: 'No hay otros sitios disponibles',
+    peersNoTarget: 'Este sitio no tiene ni informa de este objetivo', peersOffline: 'Sin datos · sin conexión',
+    footTargets: 'Objetivos', footRetention: 'Conservado', days: '{0} días', range: 'Intervalo de tiempo', lgMedian: 'mediana', lgLoss: 'pérdida',
+    dashSum: '{0} objetivos · últimos {1} · actualizado {2}', dashSumAnom: '{0} objetivos, {3} con anomalías · últimos {1} · actualizado {2}',
+    noTargets: 'Aún no hay objetivos.', noTargetsEdit: 'Aún no hay objetivos. Añade uno en la página de Objetivos.', noMatch: 'Ningún objetivo coincide con "{0}".',
+    st_ok: 'OK', st_jitter: 'Jitter', st_loss: 'Pérdida', st_down: 'Caído', st_nodata: 'Sin datos', probeErr: 'No se puede sondear',
+    loading: 'Cargando', noData: 'Sin datos en este periodo', unreachable: 'Sin respuesta · inalcanzable', fetchFail: 'No se pudo cargar: {0}',
+    chartLabel: '{0}, distribución de latencia en los últimos {1}',
+    mP50: 'p50 · últimos 5 min', mP95: 'p95', mJitter: 'Jitter', mLoss: 'Pérdida', mAvail: 'Disponibilidad · 30 d',
+    sWin: 'este periodo {0}', sBase: 'referencia {0} · 30 d', sJitter: 'intervalo medio entre respuestas', sBursts: '{0} ráfagas', sAvail: 'por paquetes entregados',
+    edit: 'Editar', events: 'Anomalías', config: 'Ajustes de sondeo', noEvents: 'Sin anomalías en este periodo.',
+    colStart: 'Inicio', colStatus: 'Estado', colWhat: 'Qué', colDur: 'Duración', ongoing: 'en curso',
+    evLoss: 'pérdida en {0} rondas seguidas, peor {1}%', evLossNow: 'pérdida en {0} rondas seguidas, peor {1}%, ahora {2}%',
+    evDown: 'sin respuesta en {0} rondas seguidas', evJitter: 'p50 {0}, {1}σ sobre la referencia',
+    cAddr: 'Dirección', cProto: 'Protocolo', cProbe: 'Sondeo', cGroup: 'Grupo', cRule: 'Reglas de anomalía',
+    probeEvery: 'cada {0} s · {1}', rule: 'última ronda sin respuesta = caído; pérdida en 3 rondas seguidas = pérdida; p95 o jitter 3,5σ sobre las últimas 4 horas = jitter',
+    anomSum: 'Objetivos en estado anómalo ahora. FOGPING registra, no notifica.', anomNone: 'Todos los objetivos están bien.',
+    colTarget: 'Objetivo', colAddr: 'Dirección', colLoss: 'Pérdida', colBursts: 'Ráfagas', colName: 'Nombre', colType: 'Protocolo', colGroup: 'Grupo', colInterval: 'Intervalo',
+    tgtSum: '{0} objetivos', tgtSumLocal: '{0} objetivos (este equipo)', export: 'Exportar', import: 'Importar…', readOnly: 'Solo lectura: arranca fogping con --edit para añadir, cambiar o eliminar objetivos.',
+    phHost: 'host o IP', phPort: 'puerto', phName: 'nombre (opcional)', phGroup: 'grupo (opcional)', phPace: 'Ritmo', phIv: 'Intervalo en segundos (sustituye al ritmo)', phIvShort: 'intervalo (s)',
+    optional: ' (opcional)', add: 'Añadir', save: 'Guardar', cancel: 'Cancelar', del: 'Eliminar', fromPace: ' (ritmo)',
+    confirmDel: '¿Dejar de sondear "{0}"?\nSu historial se conserva y se reanuda si se añade de nuevo un objetivo con el mismo nombre.',
+    dropHint: 'Suelta un archivo .json en esta tarjeta para importarlo.',
+    ieWarn: 'Al importar, este equipo sondeará cada dirección de la lista. Importa solo archivos de confianza.', ieAdd: '{0} por añadir', ieSkip: '{0} omitidos', ieInvalid: '{0} no válidos',
+    ieStAdd: '+ añadir', ieStSkip: 'omitir', ieStInvalid: '✕ no válido', ieRestore: 'restaura el historial de un objetivo eliminado con este nombre', ieExists: 'ya existe un objetivo con este nombre', ieDupe: 'mismo nombre antes en este archivo',
+    ieConfirm: 'Importar {0} objetivos', ieNothing: 'Nada que importar', ieTooBig: 'El archivo supera 1 MB.', ieFailed: 'La importación falló:', ieDone: 'Se importaron {0} objetivos.',
+    setView: 'Este navegador', setTheme: 'Tema', themeLight: 'Claro', themeDark: 'Oscuro', setServer: 'Esta instancia',
+    sVersion: 'Versión', sRetention: 'Datos conservados', sRaw: 'Muestras sin procesar conservadas', sEditable: 'Objetivos editables', yes: 'sí', no: 'no (solo lectura)',
+    colOrigin: 'Origen', oSynced: 'líder', oLocal: 'este equipo', pause: 'Pausar sondeo', saveLocal: 'Guardar como local', resume: 'Reanudar',
+    confirmStop: '¿Pausar el sondeo de "{0}" solo en este equipo?\nEl líder y los demás nodos seguirán sondeándolo. Al reanudarlo, continuará con los ajustes actuales del líder.',
+    saveLocalHint: 'Rellenado con los ajustes de "{0}". Cámbiale el nombre, añádelo como objetivo local y luego pausa el sincronizado.',
+    stoppedTitle: 'Pausados en este equipo', stoppedHint: 'Estos objetivos vienen del líder y están pausados solo aquí. Los cambios que haga el líder se aplicarán al reanudarlos.',
+    clashTitle: 'No sincronizados aquí', clashHint: 'Estos objetivos del líder no se sondean en este equipo. En un conflicto de nombre, el objetivo local tiene prioridad; renombrar cualquiera de los dos lo resuelve en la próxima sincronización.',
+    clTitle: 'Clúster', clRole: 'Rol', rStandalone: 'independiente', rLeader: 'líder', rFollower: 'seguidor',
+    clRevision: 'Revisión de configuración', clNodes: 'Nodos', clNodesOf: '{0} / {1} (líder incluido)', clLeader: 'Líder', clName: 'Nombre del nodo',
+    clApplied: 'Revisión aplicada', clSync: 'Última sincronización', clError: 'Error de sincronización', never: 'nunca', ago: 'hace {0}',
+    clHintStandalone: 'Independiente. Arranca con --leader para liderar un clúster; otras instancias se unen con --join. Ver docs/CLUSTER.md.',
+    clHintLeader: 'Los clústeres sin registrar están limitados a {0} nodos, líder incluido. Una unión como nodo {1} se rechaza; los nodos ya unidos no se ven afectados.',
+    clHintFollower: 'Los objetivos sincronizados se pueden pausar aquí, pero no cambiar. Para salir: fogping --leave=keep (se vuelven locales) o --leave=stop (dejan de sondearse).',
+    colNode: 'Nodo', colVersion: 'Versión', colSeen: 'Visto por última vez', colConfig: 'Configuración', upToDate: 'al día', behind: 'atrasado · revisión {0}',
+    revoked: 'revocado', revoke: 'Revocar', confirmRevoke: '¿Revocar el nodo "{0}"?\nSu token se invalida de inmediato; seguirá sondeando con la última configuración recibida.',
+    clash_local: 'un objetivo local aquí tiene este nombre', clash_synced: 'otro objetivo sincronizado aquí tiene este nombre', clash_stopped: 'el nombre pertenece a un objetivo pausado aquí', clash_deleted: 'el nombre pertenece a un objetivo eliminado aquí',
+    waiting: 'esperando su primera sincronización', justNow: 'ahora mismo',
+    codeTTL: 'Válido durante', codeUses: 'Uniones', codeMake: 'Crear un código de unión',
+    codeOnce: 'El código de unión se muestra solo esta vez. Válido hasta {0}, para {1} unión(es). En el equipo que se une, ejecuta:',
+    themeDusk: 'Atardecer', tabGeneral: 'General', tabCoffee: 'Buy me a coffee', tabStyle: 'Estilo y marca',
+    styleTitle: 'Estilo de página', styleHint: 'El tema se guarda solo en este navegador.', styleLocked: 'El tema Atardecer es una función registrada.',
+    brandLocked: 'Un encabezado y un pie personalizados son funciones registradas.',
+    logoTitle: 'Logotipo', logoHint: 'Sustituye el logotipo FOGPING de la barra superior. PNG, JPEG o GIF, hasta 256 KB; se recomiendan 48 píxeles de alto.',
+    logoLocked: 'Un logotipo personalizado es una función registrada; sin registrar, se muestra el logotipo FOGPING.', logoNone: 'No definido (logotipo FOGPING)',
+    logoUpload: 'Subir', logoRemove: 'Quitar', logoBig: 'El archivo supera 256 KB.',
+    regTitle: 'Registro', regStatus: 'Estado', regNone: 'sin registrar', regActive: 'registrado', regExpiredS: 'caducado', regTo: 'Registrado a',
+    regNodes: 'Límite de nodos del clúster', regId: 'Id. de clave', regExpires: 'Válido hasta', regNever: 'sin caducidad', regProblem: 'Problema',
+    regHint: 'El registro habilita clústeres de más de 3 nodos, el tema Atardecer y un logotipo, encabezado y pie personalizados; la pestaña Buy me a coffee pasa a ser Estilo y marca. Un solo equipo no necesita registro.',
+    regUnavailable: 'Esta compilación no lleva clave pública de registro y no puede registrarse.',
+    regKeyLabel: 'Clave de registro', regKeyPh: 'Pega la clave de registro (una sola línea que empieza por FPK1.)', regInstall: 'Registrar', regRemove: 'Quitar la clave',
+    regConfirmRemove: '¿Quitar la clave de registro?\nLos nodos unidos seguirán funcionando; las nuevas uniones cuentan contra el límite sin registrar (3 nodos). El tema Atardecer y el logotipo, encabezado y pie personalizados se desactivan.',
+    regReplace: 'Sustituir la clave…', clHintLeaderReg: 'La clave de registro permite hasta {0} nodos, líder incluido.',
+    regDone: 'Registrado a {0}.',
+    brandTitle: 'Encabezado y pie', brandHint: 'Se muestran como texto sin formato arriba y abajo de cada página.', brandHead: 'Encabezado', brandFoot: 'Pie', brandSaved: 'Guardado.',
+    recordOnly: 'FOGPING registra las anomalías en la interfaz y en su registro; no envía notificaciones. Para alertas, haz que Zabbix extraiga los datos.',
+  },
+  ar: {
+    skip: 'تخطَّ إلى المحتوى', search: 'بحث', searchPh: 'ابحث عن أهداف أو عناوين أو مجموعات', language: 'اللغة',
+    run: 'جارٍ القياس', runBad: 'انقطع الاتصال', navDash: 'لوحة المعلومات', navTargets: 'الأهداف', navSites: 'المواقع', navAnom: 'الحالات الشاذة', navSettings: 'الإعدادات',
+    sitesSum: '{0} موقع', colSite: 'الموقع', colRole: 'الدور', colVer: 'الإصدار', colLastReport: 'آخر تقرير', roleLeader: 'القائد', roleFollower: 'تابع', roleNone: 'مستقل',
+    siteSelf: 'هذا المضيف', site_online: 'متصل', site_delayed: 'متأخر', site_offline: 'غير متصل',
+    otherNodes: 'عقد أخرى', peersLoading: 'جارٍ تحميل المواقع الأخرى…', peersNone: 'لا توجد مواقع أخرى',
+    peersNoTarget: 'هذا الموقع لا يملك هذا الهدف ولا يُبلغ عنه', peersOffline: 'لا بيانات · غير متصل',
+    footTargets: 'الأهداف', footRetention: 'المحفوظ', days: '{0} يوم', range: 'النطاق الزمني', lgMedian: 'الوسيط', lgLoss: 'الفقد',
+    dashSum: '{0} هدف · آخر {1} · حُدِّث {2}', dashSumAnom: '{0} هدف، {3} شاذ · آخر {1} · حُدِّث {2}',
+    noTargets: 'لا أهداف بعد.', noTargetsEdit: 'لا أهداف بعد. أضف واحدًا من صفحة الأهداف.', noMatch: 'لا هدف يطابق "{0}".',
+    st_ok: 'سليم', st_jitter: 'اهتزاز', st_loss: 'فقد', st_down: 'متوقف', st_nodata: 'لا بيانات', probeErr: 'تعذّر القياس',
+    loading: 'جارٍ التحميل', noData: 'لا بيانات في هذه الفترة', unreachable: 'لا رد · لا يمكن الوصول', fetchFail: 'تعذّر التحميل: {0}',
+    chartLabel: '{0}، توزيع زمن الاستجابة خلال آخر {1}',
+    mP50: 'p50 · آخر 5 دقائق', mP95: 'p95', mJitter: 'الاهتزاز', mLoss: 'الفقد', mAvail: 'التوفر · 30 يومًا',
+    sWin: 'هذه الفترة {0}', sBase: 'الأساس {0} · 30 يومًا', sJitter: 'متوسط الفجوة بين الردود', sBursts: '{0} دفعة', sAvail: 'بحسب الحزم المسلَّمة',
+    edit: 'تحرير', events: 'الحالات الشاذة', config: 'إعدادات القياس', noEvents: 'لا حالات شاذة في هذه الفترة.',
+    colStart: 'البدء', colStatus: 'الحالة', colWhat: 'ماذا', colDur: 'المدة', ongoing: 'مستمر',
+    evLoss: 'فقد في {0} جولات متتالية، الأسوأ {1}%', evLossNow: 'فقد في {0} جولات متتالية، الأسوأ {1}%، الآن {2}%',
+    evDown: 'لا رد في {0} جولات متتالية', evJitter: 'p50 عند {0}، أي {1}σ فوق الأساس',
+    cAddr: 'العنوان', cProto: 'البروتوكول', cProbe: 'القياس', cGroup: 'المجموعة', cRule: 'قواعد الشذوذ',
+    probeEvery: 'كل {0} ث · {1}', rule: 'آخر جولة بلا رد = متوقف؛ فقد في 3 جولات متتالية = فقد؛ p95 أو الاهتزاز 3.5σ فوق آخر 4 ساعات = اهتزاز',
+    anomSum: 'أهداف في حالة شاذة الآن. FOGPING يسجّل ولا يُشعِر.', anomNone: 'كل الأهداف سليمة.',
+    colTarget: 'الهدف', colAddr: 'العنوان', colLoss: 'الفقد', colBursts: 'الدفعات', colName: 'الاسم', colType: 'البروتوكول', colGroup: 'المجموعة', colInterval: 'الفاصل',
+    tgtSum: '{0} هدف', tgtSumLocal: '{0} هدف (هذا المضيف)', export: 'تصدير', import: 'استيراد…', readOnly: 'للقراءة فقط: شغّل fogping مع --edit لإضافة الأهداف أو تغييرها أو حذفها.',
+    phHost: 'مضيف أو IP', phPort: 'المنفذ', phName: 'الاسم (اختياري)', phGroup: 'المجموعة (اختياري)', phPace: 'الإيقاع', phIv: 'الفاصل بالثواني (يتجاوز الإيقاع)', phIvShort: 'الفاصل (ث)',
+    optional: ' (اختياري)', add: 'إضافة', save: 'حفظ', cancel: 'إلغاء', del: 'حذف', fromPace: ' (إيقاع)',
+    confirmDel: 'إيقاف قياس "{0}"؟\nيُحفظ سجلّه ويُستأنف إذا أُضيف هدف بالاسم نفسه مجددًا.',
+    dropHint: 'أسقط ملف .json على هذه البطاقة لاستيراده.',
+    ieWarn: 'الاستيراد يجعل هذا المضيف يقيس كل عنوان مدرج أدناه. استورد فقط الملفات التي تثق بها.', ieAdd: '{0} للإضافة', ieSkip: '{0} تُخطّي', ieInvalid: '{0} غير صالح',
+    ieStAdd: '+ إضافة', ieStSkip: 'تخطٍّ', ieStInvalid: '✕ غير صالح', ieRestore: 'يستعيد سجلّ هدف محذوف بهذا الاسم', ieExists: 'يوجد هدف بهذا الاسم', ieDupe: 'الاسم نفسه سابقًا في هذا الملف',
+    ieConfirm: 'استيراد {0} هدف', ieNothing: 'لا شيء للاستيراد', ieTooBig: 'الملف أكبر من 1 MB.', ieFailed: 'فشل الاستيراد:', ieDone: 'استُورد {0} هدف.',
+    setView: 'هذا المتصفح', setTheme: 'المظهر', themeLight: 'فاتح', themeDark: 'داكن', setServer: 'هذه النسخة',
+    sVersion: 'الإصدار', sRetention: 'البيانات المحفوظة', sRaw: 'العينات الخام المحفوظة', sEditable: 'الأهداف قابلة للتحرير', yes: 'نعم', no: 'لا (للقراءة فقط)',
+    colOrigin: 'المصدر', oSynced: 'القائد', oLocal: 'هذا المضيف', pause: 'إيقاف القياس مؤقتًا', saveLocal: 'حفظ كمحلي', resume: 'استئناف',
+    confirmStop: 'إيقاف قياس "{0}" مؤقتًا على هذا المضيف فقط؟\nالقائد والعقد الأخرى تواصل قياسه. وعند الاستئناف يكمل بإعدادات القائد الحالية.',
+    saveLocalHint: 'مملوء مسبقًا بإعدادات "{0}". أعد تسميته، أضفه كهدف محلي، ثم أوقف المتزامَن مؤقتًا.',
+    stoppedTitle: 'موقوف مؤقتًا على هذا المضيف', stoppedHint: 'هذه الأهداف تأتي من القائد وموقوفة هنا فقط. تغييرات القائد عليها تُطبَّق عند استئنافها.',
+    clashTitle: 'غير متزامَن هنا', clashHint: 'أهداف القائد هذه لا تُقاس على هذا المضيف. عند تعارض الاسم يتقدّم الهدف المحلي؛ وإعادة تسمية أيٍّ منهما تحلّ الأمر عند المزامنة التالية.',
+    clTitle: 'المجموعة', clRole: 'الدور', rStandalone: 'مستقل', rLeader: 'قائد', rFollower: 'تابع',
+    clRevision: 'مراجعة الإعدادات', clNodes: 'العقد', clNodesOf: '{0} / {1} (شاملًا القائد)', clLeader: 'القائد', clName: 'اسم العقدة',
+    clApplied: 'المراجعة المطبَّقة', clSync: 'آخر مزامنة', clError: 'خطأ مزامنة', never: 'أبدًا', ago: 'قبل {0}',
+    clHintStandalone: 'مستقل. شغّل مع --leader لقيادة مجموعة؛ والنسخ الأخرى تنضم بـ --join. انظر docs/CLUSTER.md.',
+    clHintLeader: 'المجموعات غير المسجّلة محدودة بـ {0} عقدة شاملًا القائد. الانضمام كعقدة {1} يُرفض؛ والعقد المنضمّة أصلًا لا تتأثر.',
+    clHintFollower: 'الأهداف المتزامَنة يمكن إيقافها هنا مؤقتًا لا تغييرها. للمغادرة: fogping --leave=keep (تصبح أهدافًا محلية) أو --leave=stop (يتوقف قياسها).',
+    colNode: 'العقدة', colVersion: 'الإصدار', colSeen: 'آخر ظهور', colConfig: 'الإعدادات', upToDate: 'محدَّث', behind: 'متأخر · المراجعة {0}',
+    revoked: 'ملغى', revoke: 'إلغاء', confirmRevoke: 'إلغاء العقدة "{0}"؟\nيُبطَل رمزها فورًا؛ وتواصل القياس بآخر إعدادات تلقّتها.',
+    clash_local: 'هدف محلي هنا يحمل هذا الاسم', clash_synced: 'هدف متزامَن آخر هنا يحمل هذا الاسم', clash_stopped: 'الاسم يخصّ هدفًا موقوفًا هنا', clash_deleted: 'الاسم يخصّ هدفًا محذوفًا هنا',
+    waiting: 'بانتظار أول مزامنة', justNow: 'الآن',
+    codeTTL: 'صالح لمدة', codeUses: 'الانضمامات', codeMake: 'إنشاء رمز انضمام',
+    codeOnce: 'يُعرض رمز الانضمام هذه المرة فقط. صالح حتى {0}، لعدد {1} انضمام. على المضيف المنضمّ شغّل:',
+    themeDusk: 'الغسق', tabGeneral: 'عام', tabCoffee: 'Buy me a coffee', tabStyle: 'الأسلوب والهوية',
+    styleTitle: 'أسلوب الصفحة', styleHint: 'يُحفظ المظهر في هذا المتصفح فقط.', styleLocked: 'مظهر الغسق ميزة للمسجّلين.',
+    brandLocked: 'الترويسة والتذييل المخصصان من مزايا التسجيل.',
+    logoTitle: 'الشعار', logoHint: 'يستبدل شعار FOGPING في الشريط العلوي. PNG أو JPEG أو GIF، حتى 256 KB؛ ويُنصح بارتفاع 48 بكسل.',
+    logoLocked: 'الشعار المخصص ميزة للمسجّلين؛ ودون تسجيل يظهر شعار FOGPING.', logoNone: 'غير معيَّن (شعار FOGPING)',
+    logoUpload: 'رفع', logoRemove: 'إزالة', logoBig: 'الملف أكبر من 256 KB.',
+    regTitle: 'التسجيل', regStatus: 'الحالة', regNone: 'غير مسجّل', regActive: 'مسجّل', regExpiredS: 'منتهٍ', regTo: 'مسجّل باسم',
+    regNodes: 'حدّ عقد المجموعة', regId: 'معرّف المفتاح', regExpires: 'صالح حتى', regNever: 'بلا انتهاء', regProblem: 'مشكلة',
+    regHint: 'التسجيل يتيح مجموعات بأكثر من 3 عقد، ومظهر الغسق، وشعارًا وترويسة وتذييلًا مخصصًا؛ ويصبح تبويب Buy me a coffee هو الأسلوب والهوية. المضيف الواحد لا يحتاج تسجيلًا.',
+    regUnavailable: 'هذه النسخة لا تحمل مفتاح تسجيل عامًا ولا يمكن تسجيلها.',
+    regKeyLabel: 'مفتاح التسجيل', regKeyPh: 'الصق مفتاح التسجيل (سطر واحد يبدأ بـ FPK1.)', regInstall: 'تسجيل', regRemove: 'إزالة المفتاح',
+    regConfirmRemove: 'إزالة مفتاح التسجيل؟\nالعقد المنضمّة تواصل العمل؛ والانضمامات الجديدة تُحسب ضمن حدّ غير المسجّلين (3 عقد). ويُعطَّل مظهر الغسق والشعار والترويسة والتذييل المخصص.',
+    regReplace: 'استبدال المفتاح…', clHintLeaderReg: 'مفتاح التسجيل يسمح حتى {0} عقدة شاملًا القائد.',
+    regDone: 'سُجِّل باسم {0}.',
+    brandTitle: 'الترويسة والتذييل', brandHint: 'يظهران كنص عادي أعلى كل صفحة وأسفلها.', brandHead: 'الترويسة', brandFoot: 'التذييل', brandSaved: 'حُفظ.',
+    recordOnly: 'FOGPING يسجّل الحالات الشاذة في الواجهة وسجلّه؛ ولا يرسل إشعارات. للتنبيه، اجعل Zabbix يجلب البيانات.',
+  },
+  fr: {
+    skip: 'Aller au contenu', search: 'Rechercher', searchPh: 'Cibles, adresses, groupes', language: 'Langue',
+    run: 'Mesure en cours', runBad: 'Connexion perdue', navDash: 'Tableau de bord', navTargets: 'Cibles', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Réglages',
+    sitesSum: '{0} site(s)', colSite: 'Site', colRole: 'Rôle', colVer: 'Version', colLastReport: 'Dernier rapport', roleLeader: 'Leader', roleFollower: 'Suiveur', roleNone: 'Autonome',
+    siteSelf: 'Cet hôte', site_online: 'En ligne', site_delayed: 'En retard', site_offline: 'Hors ligne',
+    otherNodes: 'Autres nœuds', peersLoading: 'Chargement des autres sites…', peersNone: 'Aucun autre site',
+    peersNoTarget: 'Ce site n’a pas cette cible et ne la rapporte pas', peersOffline: 'Aucune donnée · hors ligne',
+    footTargets: 'Cibles', footRetention: 'Conservé', days: '{0} jours', range: 'Période', lgMedian: 'médiane', lgLoss: 'perte',
+    dashSum: '{0} cibles · dernier {1} · maj {2}', dashSumAnom: '{0} cibles, {3} en anomalie · dernier {1} · maj {2}',
+    noTargets: 'Aucune cible.', noTargetsEdit: 'Aucune cible. Ajoutez-en une sur la page Cibles.', noMatch: 'Aucune cible ne correspond à « {0} ».',
+    st_ok: 'OK', st_jitter: 'Gigue', st_loss: 'Perte', st_down: 'Hors service', st_nodata: 'Sans données', probeErr: 'Mesure impossible',
+    loading: 'Chargement', noData: 'Aucune donnée sur cette période', unreachable: 'Sans réponse · injoignable', fetchFail: 'Chargement impossible : {0}',
+    chartLabel: '{0}, répartition de la latence sur {1}',
+    mP50: 'p50 · 5 dernières min', mP95: 'p95', mJitter: 'Gigue', mLoss: 'Perte', mAvail: 'Disponibilité · 30 j',
+    sWin: 'cette période {0}', sBase: 'référence {0} · 30 j', sJitter: 'écart moyen entre réponses', sBursts: '{0} rafales', sAvail: 'selon les paquets livrés',
+    edit: 'Modifier', events: 'Anomalies', config: 'Réglages de mesure', noEvents: 'Aucune anomalie sur cette période.',
+    colStart: 'Début', colStatus: 'État', colWhat: 'Quoi', colDur: 'Durée', ongoing: 'en cours',
+    evLoss: 'perte sur {0} tours de suite, pire {1} %', evLossNow: 'perte sur {0} tours de suite, pire {1} %, actuel {2} %',
+    evDown: 'sans réponse sur {0} tours de suite', evJitter: 'p50 {0}, {1}σ au-dessus de la référence',
+    cAddr: 'Adresse', cProto: 'Protocole', cProbe: 'Mesure', cGroup: 'Groupe', cRule: 'Règles d’anomalie',
+    probeEvery: 'toutes les {0} s · {1}', rule: 'dernier tour sans réponse = hors service ; perte sur 3 tours de suite = perte ; p95 ou gigue 3,5σ au-dessus des 4 dernières heures = gigue',
+    anomSum: 'Cibles en anomalie actuellement. FOGPING enregistre, il ne notifie pas.', anomNone: 'Toutes les cibles sont saines.',
+    colTarget: 'Cible', colAddr: 'Adresse', colLoss: 'Perte', colBursts: 'Rafales', colName: 'Nom', colType: 'Protocole', colGroup: 'Groupe', colInterval: 'Intervalle',
+    tgtSum: '{0} cibles', tgtSumLocal: '{0} cibles (cet hôte)', export: 'Exporter', import: 'Importer…', readOnly: 'Lecture seule : lancez fogping avec --edit pour ajouter, modifier ou supprimer des cibles.',
+    phHost: 'hôte ou IP', phPort: 'port', phName: 'nom (facultatif)', phGroup: 'groupe (facultatif)', phPace: 'Rythme', phIv: 'Intervalle en secondes (remplace le rythme)', phIvShort: 'intervalle (s)',
+    optional: ' (facultatif)', add: 'Ajouter', save: 'Enregistrer', cancel: 'Annuler', del: 'Supprimer', fromPace: ' (rythme)',
+    confirmDel: 'Arrêter de mesurer « {0} » ?\nSon historique est conservé et reprend si une cible du même nom est rajoutée.',
+    dropHint: 'Déposez un fichier .json sur cette carte pour l’importer.',
+    ieWarn: 'L’import fait mesurer à cet hôte chaque adresse ci-dessous. N’importez que des fichiers de confiance.', ieAdd: '{0} à ajouter', ieSkip: '{0} ignorées', ieInvalid: '{0} invalides',
+    ieStAdd: '+ ajouter', ieStSkip: 'ignorer', ieStInvalid: '✕ invalide', ieRestore: 'restaure l’historique d’une cible supprimée portant ce nom', ieExists: 'une cible porte déjà ce nom', ieDupe: 'même nom plus haut dans ce fichier',
+    ieConfirm: 'Importer {0} cibles', ieNothing: 'Rien à importer', ieTooBig: 'Le fichier dépasse 1 Mo.', ieFailed: 'Échec de l’import :', ieDone: '{0} cibles importées.',
+    setView: 'Ce navigateur', setTheme: 'Thème', themeLight: 'Clair', themeDark: 'Sombre', setServer: 'Cette instance',
+    sVersion: 'Version', sRetention: 'Données conservées', sRaw: 'Échantillons bruts conservés', sEditable: 'Cibles modifiables', yes: 'oui', no: 'non (lecture seule)',
+    colOrigin: 'Source', oSynced: 'leader', oLocal: 'cet hôte', pause: 'Mettre en pause', saveLocal: 'Enregistrer en local', resume: 'Reprendre',
+    confirmStop: 'Mettre en pause « {0} » sur cet hôte seulement ?\nLe leader et les autres nœuds continuent de la mesurer. À la reprise, elle suit les réglages actuels du leader.',
+    saveLocalHint: 'Prérempli avec les réglages de « {0} ». Renommez-la, ajoutez-la en cible locale, puis mettez la synchronisée en pause.',
+    stoppedTitle: 'En pause sur cet hôte', stoppedHint: 'Ces cibles viennent du leader et ne sont en pause qu’ici. Les changements du leader s’appliquent à leur reprise.',
+    clashTitle: 'Non synchronisées ici', clashHint: 'Ces cibles du leader ne sont pas mesurées sur cet hôte. En cas de conflit de nom, la cible locale prime ; renommer l’une ou l’autre règle le problème à la prochaine synchronisation.',
+    clTitle: 'Grappe', clRole: 'Rôle', rStandalone: 'autonome', rLeader: 'leader', rFollower: 'suiveur',
+    clRevision: 'Révision de configuration', clNodes: 'Nœuds', clNodesOf: '{0} / {1} (leader inclus)', clLeader: 'Leader', clName: 'Nom du nœud',
+    clApplied: 'Révision appliquée', clSync: 'Dernière synchro', clError: 'Erreur de synchro', never: 'jamais', ago: 'il y a {0}',
+    clHintStandalone: 'Autonome. Lancez avec --leader pour mener une grappe ; les autres instances rejoignent avec --join. Voir docs/CLUSTER.md.',
+    clHintLeader: 'Les grappes non enregistrées sont limitées à {0} nœuds, leader inclus. Une arrivée comme nœud {1} est refusée ; les nœuds déjà présents ne sont pas touchés.',
+    clHintFollower: 'Les cibles synchronisées peuvent être mises en pause ici, pas modifiées. Pour partir : fogping --leave=keep (elles deviennent locales) ou --leave=stop (leur mesure s’arrête).',
+    colNode: 'Nœud', colVersion: 'Version', colSeen: 'Vu pour la dernière fois', colConfig: 'Configuration', upToDate: 'à jour', behind: 'en retard · révision {0}',
+    revoked: 'révoqué', revoke: 'Révoquer', confirmRevoke: 'Révoquer le nœud « {0} » ?\nSon jeton est invalidé aussitôt ; il continue de mesurer avec la dernière configuration reçue.',
+    clash_local: 'une cible locale porte ce nom ici', clash_synced: 'une autre cible synchronisée porte ce nom ici', clash_stopped: 'le nom appartient à une cible en pause ici', clash_deleted: 'le nom appartient à une cible supprimée ici',
+    waiting: 'en attente de sa première synchro', justNow: 'à l’instant',
+    codeTTL: 'Valable', codeUses: 'Arrivées', codeMake: 'Créer un code d’accès',
+    codeOnce: 'Le code d’accès n’est montré que cette fois. Valable jusqu’à {0}, pour {1} arrivée(s). Sur l’hôte qui rejoint, lancez :',
+    themeDusk: 'Crépuscule', tabGeneral: 'Général', tabCoffee: 'Buy me a coffee', tabStyle: 'Style et identité',
+    styleTitle: 'Style de page', styleHint: 'Le thème est stocké dans ce navigateur seulement.', styleLocked: 'Le thème Crépuscule est réservé aux enregistrés.',
+    brandLocked: 'Un en-tête et un pied de page personnalisés sont réservés aux enregistrés.',
+    logoTitle: 'Logo', logoHint: 'Remplace le logo FOGPING dans la barre du haut. PNG, JPEG ou GIF, 256 Ko max ; 48 pixels de haut recommandés.',
+    logoLocked: 'Un logo personnalisé est réservé aux enregistrés ; sans enregistrement, le logo FOGPING s’affiche.', logoNone: 'Non défini (logo FOGPING)',
+    logoUpload: 'Téléverser', logoRemove: 'Retirer', logoBig: 'Le fichier dépasse 256 Ko.',
+    regTitle: 'Enregistrement', regStatus: 'État', regNone: 'non enregistré', regActive: 'enregistré', regExpiredS: 'expiré', regTo: 'Enregistré au nom de',
+    regNodes: 'Limite de nœuds de la grappe', regId: 'Id de clé', regExpires: 'Valable jusqu’à', regNever: 'sans expiration', regProblem: 'Problème',
+    regHint: 'L’enregistrement permet les grappes de plus de 3 nœuds, le thème Crépuscule et un logo, un en-tête et un pied de page personnalisés ; l’onglet Buy me a coffee devient Style et identité. Un hôte seul n’a pas besoin d’enregistrement.',
+    regUnavailable: 'Cette version ne contient pas de clé publique d’enregistrement et ne peut pas être enregistrée.',
+    regKeyLabel: 'Clé d’enregistrement', regKeyPh: 'Collez la clé d’enregistrement (une ligne commençant par FPK1.)', regInstall: 'Enregistrer', regRemove: 'Retirer la clé',
+    regConfirmRemove: 'Retirer la clé d’enregistrement ?\nLes nœuds présents continuent ; les nouvelles arrivées comptent dans la limite non enregistrée (3 nœuds). Le thème Crépuscule et le logo, l’en-tête et le pied de page personnalisés sont désactivés.',
+    regReplace: 'Remplacer la clé…', clHintLeaderReg: 'La clé d’enregistrement permet jusqu’à {0} nœuds, leader inclus.',
+    regDone: 'Enregistré au nom de {0}.',
+    brandTitle: 'En-tête et pied de page', brandHint: 'Affichés en texte simple en haut et en bas de chaque page.', brandHead: 'En-tête', brandFoot: 'Pied de page', brandSaved: 'Enregistré.',
+    recordOnly: 'FOGPING enregistre les anomalies dans l’interface et son journal ; il n’envoie aucune notification. Pour les alertes, faites récupérer les données par Zabbix.',
+  },
+  ru: {
+    skip: 'К содержанию', search: 'Поиск', searchPh: 'Поиск целей, адресов, групп', language: 'Язык',
+    run: 'Проверка идёт', runBad: 'Связь потеряна', navDash: 'Обзор', navTargets: 'Цели', navSites: 'Площадки', navAnom: 'Аномалии', navSettings: 'Настройки',
+    sitesSum: 'Площадок: {0}', colSite: 'Площадка', colRole: 'Роль', colVer: 'Версия', colLastReport: 'Посл. отчёт', roleLeader: 'Ведущий', roleFollower: 'Ведомый', roleNone: 'Один',
+    siteSelf: 'Этот хост', site_online: 'В сети', site_delayed: 'Задержка', site_offline: 'Не в сети',
+    otherNodes: 'Другие узлы', peersLoading: 'Загрузка других площадок…', peersNone: 'Других площадок нет',
+    peersNoTarget: 'На этой площадке нет этой цели или отчёта по ней', peersOffline: 'Нет данных · не в сети',
+    footTargets: 'Цели', footRetention: 'Хранится', days: '{0} дн.', range: 'Период', lgMedian: 'медиана', lgLoss: 'потери',
+    dashSum: 'Целей: {0} · за {1} · обновлено {2}', dashSumAnom: 'Целей: {0}, аномальных: {3} · за {1} · обновлено {2}',
+    noTargets: 'Целей пока нет.', noTargetsEdit: 'Целей пока нет. Добавьте на странице «Цели».', noMatch: 'Нет цели, подходящей под «{0}».',
+    st_ok: 'Норма', st_jitter: 'Джиттер', st_loss: 'Потери', st_down: 'Недоступна', st_nodata: 'Нет данных', probeErr: 'Нельзя проверить',
+    loading: 'Загрузка', noData: 'За этот период данных нет', unreachable: 'Нет ответа · недоступна', fetchFail: 'Не удалось загрузить: {0}',
+    chartLabel: '{0}, распределение задержки за {1}',
+    mP50: 'p50 · 5 мин', mP95: 'p95', mJitter: 'Джиттер', mLoss: 'Потери', mAvail: 'Доступность · 30 дн.',
+    sWin: 'за период {0}', sBase: 'база {0} · 30 дн.', sJitter: 'средний разрыв между ответами', sBursts: 'Всплесков: {0}', sAvail: 'по доставленным пакетам',
+    edit: 'Изменить', events: 'Аномалии', config: 'Настройки проверки', noEvents: 'За этот период аномалий нет.',
+    colStart: 'Начало', colStatus: 'Статус', colWhat: 'Что', colDur: 'Длительность', ongoing: 'идёт',
+    evLoss: 'потери {0} раундов подряд, худшее {1}%', evLossNow: 'потери {0} раундов подряд, худшее {1}%, сейчас {2}%',
+    evDown: 'нет ответа {0} раундов подряд', evJitter: 'p50 {0}, на {1}σ выше базы',
+    cAddr: 'Адрес', cProto: 'Протокол', cProbe: 'Проверка', cGroup: 'Группа', cRule: 'Правила аномалий',
+    probeEvery: 'каждые {0} с · {1}', rule: 'нет ответа в посл. раунде = недоступна; потери 3 раунда подряд = потери; p95 или джиттер на 3.5σ выше посл. 4 часов = джиттер',
+    anomSum: 'Цели, сейчас в аномальном состоянии. FOGPING записывает, но не уведомляет.', anomNone: 'Все цели в норме.',
+    colTarget: 'Цель', colAddr: 'Адрес', colLoss: 'Потери', colBursts: 'Всплески', colName: 'Имя', colType: 'Протокол', colGroup: 'Группа', colInterval: 'Интервал',
+    tgtSum: 'Целей: {0}', tgtSumLocal: 'Целей: {0} (этот хост)', export: 'Экспорт', import: 'Импорт…', readOnly: 'Только чтение: запустите fogping с --edit, чтобы добавлять, менять или удалять цели.',
+    phHost: 'хост или IP', phPort: 'порт', phName: 'имя (необяз.)', phGroup: 'группа (необяз.)', phPace: 'Темп', phIv: 'Интервал в секундах (заменяет темп)', phIvShort: 'интервал (с)',
+    optional: ' (необяз.)', add: 'Добавить', save: 'Сохранить', cancel: 'Отмена', del: 'Удалить', fromPace: ' (темп)',
+    confirmDel: 'Прекратить проверку «{0}»?\nИстория сохранится и продолжится, если цель с тем же именем добавить снова.',
+    dropHint: 'Перетащите файл .json на эту карточку для импорта.',
+    ieWarn: 'Импорт заставит этот хост проверять все адреса ниже. Импортируйте только доверенные файлы.', ieAdd: 'Добавить: {0}', ieSkip: 'Пропущено: {0}', ieInvalid: 'Недопустимо: {0}',
+    ieStAdd: '+ добавить', ieStSkip: 'пропустить', ieStInvalid: '✕ недопустимо', ieRestore: 'восстановит историю удалённой цели с этим именем', ieExists: 'цель с этим именем уже есть', ieDupe: 'то же имя раньше в этом файле',
+    ieConfirm: 'Импортировать целей: {0}', ieNothing: 'Нечего импортировать', ieTooBig: 'Файл больше 1 МБ.', ieFailed: 'Импорт не удался:', ieDone: 'Импортировано целей: {0}.',
+    setView: 'Этот браузер', setTheme: 'Тема', themeLight: 'Светлая', themeDark: 'Тёмная', setServer: 'Этот экземпляр',
+    sVersion: 'Версия', sRetention: 'Хранение данных', sRaw: 'Хранение сырых замеров', sEditable: 'Цели можно менять', yes: 'да', no: 'нет (только чтение)',
+    colOrigin: 'Источник', oSynced: 'ведущий', oLocal: 'этот хост', pause: 'Пауза проверки', saveLocal: 'Сохранить как локальную', resume: 'Продолжить',
+    confirmStop: 'Приостановить проверку «{0}» только на этом хосте?\nВедущий и другие узлы продолжат её проверять. После возобновления она продолжится с текущими настройками ведущего.',
+    saveLocalHint: 'Заполнено настройками «{0}». Переименуйте, добавьте как локальную цель, затем приостановите синхронизированную.',
+    stoppedTitle: 'На паузе на этом хосте', stoppedHint: 'Эти цели от ведущего и приостановлены только здесь. Изменения ведущего применятся при возобновлении.',
+    clashTitle: 'Не синхронизированы здесь', clashHint: 'Эти цели ведущего здесь не проверяются. При конфликте имён локальная цель важнее; переименование любой решит это при след. синхронизации.',
+    clTitle: 'Кластер', clRole: 'Роль', rStandalone: 'один', rLeader: 'ведущий', rFollower: 'ведомый',
+    clRevision: 'Ревизия конфигурации', clNodes: 'Узлы', clNodesOf: '{0} / {1} (с ведущим)', clLeader: 'Ведущий', clName: 'Имя узла',
+    clApplied: 'Применённая ревизия', clSync: 'Посл. синхронизация', clError: 'Ошибка синхронизации', never: 'никогда', ago: '{0} назад',
+    clHintStandalone: 'Один. Запустите с --leader, чтобы вести кластер; другие экземпляры присоединяются через --join. См. docs/CLUSTER.md.',
+    clHintLeader: 'Без регистрации кластер ограничен {0} узлами, включая ведущего. Присоединение узлом {1} будет отклонено; уже присоединившиеся не затронуты.',
+    clHintFollower: 'Синхронизированные цели здесь можно приостановить, но не изменить. Чтобы выйти: fogping --leave=keep (станут локальными) или --leave=stop (проверка прекратится).',
+    colNode: 'Узел', colVersion: 'Версия', colSeen: 'Видели', colConfig: 'Конфигурация', upToDate: 'актуальна', behind: 'отстаёт · ревизия {0}',
+    revoked: 'отозван', revoke: 'Отозвать', confirmRevoke: 'Отозвать узел «{0}»?\nЕго токен сразу станет недействителен; он продолжит проверку с посл. полученной конфигурацией.',
+    clash_local: 'здесь есть локальная цель с этим именем', clash_synced: 'здесь есть другая синхронизированная цель с этим именем', clash_stopped: 'имя принадлежит цели на паузе здесь', clash_deleted: 'имя принадлежит удалённой цели здесь',
+    waiting: 'ждёт первой синхронизации', justNow: 'только что',
+    codeTTL: 'Действует', codeUses: 'Присоединений', codeMake: 'Создать код присоединения',
+    codeOnce: 'Код присоединения показан только сейчас. Действует до {0}, на присоединений: {1}. На присоединяющемся хосте выполните:',
+    themeDusk: 'Сумерки', tabGeneral: 'Общее', tabCoffee: 'Угостить кофе', tabStyle: 'Стиль и брендинг',
+    styleTitle: 'Стиль страницы', styleHint: 'Тема хранится только в этом браузере.', styleLocked: 'Тема «Сумерки» — функция регистрации.',
+    brandLocked: 'Свои шапка и подвал — функции регистрации.',
+    logoTitle: 'Логотип', logoHint: 'Заменяет надпись FOGPING в верхней панели. PNG, JPEG или GIF, до 256 КБ; рекомендуется высота 48 пикселей.',
+    logoLocked: 'Свой логотип — функция регистрации; без неё показана надпись FOGPING.', logoNone: 'Не задан (надпись FOGPING)',
+    logoUpload: 'Загрузить', logoRemove: 'Убрать', logoBig: 'Файл больше 256 КБ.',
+    regTitle: 'Регистрация', regStatus: 'Статус', regNone: 'не зарегистрирован', regActive: 'зарегистрирован', regExpiredS: 'истёк', regTo: 'Зарегистрирован на',
+    regNodes: 'Лимит узлов кластера', regId: 'Id ключа', regExpires: 'Действует до', regNever: 'без срока', regProblem: 'Проблема',
+    regHint: 'Регистрация включает кластеры больше 3 узлов, тему «Сумерки», свой логотип, шапку и подвал; вкладка «Угостить кофе» станет «Стиль и брендинг». Одному хосту регистрация не нужна.',
+    regUnavailable: 'В этой сборке нет открытого ключа регистрации, зарегистрировать её нельзя.',
+    regKeyLabel: 'Ключ регистрации', regKeyPh: 'Вставьте ключ регистрации (одна строка, начинается с FPK1.)', regInstall: 'Зарегистрировать', regRemove: 'Убрать ключ',
+    regConfirmRemove: 'Убрать ключ регистрации?\nПрисоединившиеся узлы продолжат работу; новые присоединения будут считаться по лимиту без регистрации (3 узла). Тема «Сумерки» и свои логотип, шапка и подвал отключатся.',
+    regReplace: 'Заменить ключ…', clHintLeaderReg: 'Ключ регистрации разрешает до {0} узлов, включая ведущего.',
+    regDone: 'Зарегистрирован на {0}.',
+    brandTitle: 'Шапка и подвал', brandHint: 'Показываются обычным текстом вверху и внизу каждой страницы.', brandHead: 'Шапка', brandFoot: 'Подвал', brandSaved: 'Сохранено.',
+    recordOnly: 'FOGPING записывает аномалии в интерфейсе и логе; уведомлений он не шлёт. Для оповещений пусть Zabbix забирает данные.',
+  },
 };
-const LANGS = ['zh', 'ja', 'en'];
+const LANGS = ['en', 'zh', 'es', 'ar', 'fr', 'ru', 'ja'];
 let lang = localStorage.getItem('fp_lang');
 if (!LANGS.includes(lang)) {
   const n = (navigator.language || 'en').toLowerCase();
-  lang = n.startsWith('zh') ? 'zh' : n.startsWith('ja') ? 'ja' : 'en';
+  lang = LANGS.find(l => n.startsWith(l)) || 'en';
 }
 const T = (k, ...a) => String((DICT[lang] && DICT[lang][k]) ?? DICT.en[k] ?? k).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? '');
 function applyWords() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   document.querySelectorAll('[data-i18n]').forEach(e => { e.textContent = T(e.dataset.i18n); });
   document.querySelectorAll('[data-i18n-ph]').forEach(e => { e.placeholder = T(e.dataset.i18nPh); });
   document.querySelectorAll('[data-i18n-label]').forEach(e => { e.setAttribute('aria-label', T(e.dataset.i18nLabel)); });
