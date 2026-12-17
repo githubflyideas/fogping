@@ -3,6 +3,15 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.2 - 2026-12-17
+
+- Release binary is baseline x86-64 end to end: GOAMD64=v1 for the Go
+  code and a musl static link with -march=x86-64 for the CGO/SQLite
+  side. The previous glibc static link carried AVX/AVX-512 ifunc
+  variants (ELF marked x86-64-v3) and died with "Illegal instruction"
+  on CPUs/hypervisors without them. The release workflow now fails if
+  AVX-512 code or an above-baseline ISA note sneaks back in.
+
 ## 1.8.1 - 2026-12-17
 
 - Sites move into the sidebar: the + next to Sites expands the site

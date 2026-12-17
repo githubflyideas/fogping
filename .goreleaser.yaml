@@ -15,6 +15,14 @@ builds:
     binary: fogping
     env:
       - CGO_ENABLED=1
+      # Baseline x86-64 only, end to end. GOAMD64=v1 pins the Go code, and
+      # musl + -march=x86-64 pin the C side: a glibc static link drags in
+      # AVX/AVX-512 ifunc variants (the ELF ends up marked x86-64-v3) and
+      # dies with "Illegal instruction" on CPUs/hypervisors without them.
+      - GOAMD64=v1
+      - CC=musl-gcc
+      - CGO_CFLAGS=-march=x86-64 -mtune=generic
+      - CGO_LDFLAGS=-march=x86-64
     flags:
       - -trimpath
     ldflags:
