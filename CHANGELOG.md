@@ -3,8 +3,19 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.8.0 - 2026-12-17
 
+- Follower reporting and Sites: followers push their probe rounds to the
+  leader every 20 seconds (batches of 200, backlog drained at once), with a
+  complete active-target snapshot that doubles as a heartbeat and propagates
+  target deletions. Local targets on a follower report too. Rounds are
+  marked reported in the database, so same-second batches and late-flushed
+  rounds are not skipped; rounds older than the 6-hour catch-up window are
+  counted and logged on both ends, never dropped silently. The leader
+  validates reports and drops future/ancient/unknown rounds individually
+  with a log line. Join, config and report throttling are separate. The web
+  UI gains a Sites page, a dashboard site selector and cross-site chart
+  comparison on a shared axis. Schema v7.
 - Mobile layout (≤860px): the top bar keeps a flexible search field and
   hides the probe label, and the sidebar becomes a wrapping row of nav
   links above the content.

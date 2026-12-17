@@ -80,10 +80,12 @@ type webApp struct {
 	users    map[string]string
 	sess     *sessions
 	throttle *loginThrottle
-	// joinThrottle and configThrottle are kept separate so unauthenticated join
-	// guesses cannot lock out legitimate followers polling /api/cluster/config.
+	// join, config and report throttles are kept separate so unauthenticated
+	// join guesses cannot lock out legitimate followers polling for config,
+	// and a broken report sender cannot lock out either of the others.
 	joinThrottle   *loginThrottle
 	configThrottle *loginThrottle
+	reportThrottle *loginThrottle
 }
 
 func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) http.Handler {
@@ -95,14 +97,16 @@ func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) htt
 func buildMux(cfg *Config, store *Store, run *Runner, users map[string]string) *http.ServeMux {
 	a := &webApp{cfg: cfg, store: store, run: run, users: users,
 		sess: &sessions{m: map[string]time.Time{}}, throttle: newLoginThrottle(),
-		joinThrottle: newLoginThrottle(), configThrottle: newLoginThrottle()}
+		joinThrottle: newLoginThrottle(), configThrottle: newLoginThrottle(), reportThrottle: newLoginThrottle()}
 	mux := http.NewServeMux()
 	a.registerPages(mux)
 	a.registerAuth(mux)
 	a.registerInfo(mux)
 	a.registerTargets(mux)
 	mux.HandleFunc("GET /api/series", a.guard(a.handleSeries))
+	mux.HandleFunc("GET /api/series/peers", a.guard(a.handleSeriesPeers))
 	mux.HandleFunc("GET /api/summary", a.guard(a.handleSummary))
+	mux.HandleFunc("GET /api/sites", a.guard(a.handleSites))
 	a.registerCluster(mux)
 	a.registerRegistration(mux)
 	registerStats(mux, cfg.StatsToken, store, run)
@@ -420,6 +424,7 @@ func (a *webApp) registerCluster(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/cluster", a.guard(a.handleCluster))
 	mux.HandleFunc("POST /api/cluster/join", a.handleJoin)
 	mux.HandleFunc("GET /api/cluster/config", a.handleConfig)
+	mux.HandleFunc("POST /api/cluster/report", a.handleReport)
 	mux.HandleFunc("POST /api/cluster/join-codes", a.write(a.createJoinCode))
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", a.write(a.revokeClusterNode))
 }
@@ -481,6 +486,15 @@ func (a *webApp) handleSeries(w http.ResponseWriter, r *http.Request) {
 		}
 		to = time.Now().Unix()
 		from = to - int64(minutes)*60
+	}
+	if nodeID, _ := strconv.ParseInt(q.Get("node"), 10, 64); nodeID > 0 {
+		uid, ok := a.store.nodeTargetUID(nodeID, name)
+		if !ok {
+			writeJSON(w, Series{Tier: "raw", Rounds: []Round{}})
+			return
+		}
+		writeJSON(w, a.store.ReadNodeRange(r.Context(), nodeID, uid, from, to))
+		return
 	}
 	writeJSON(w, a.store.ReadRange(r.Context(), name, from, to))
 }

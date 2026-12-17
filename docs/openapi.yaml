@@ -475,6 +475,53 @@ paths:
         "413": { $ref: "#/components/responses/TooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
         "429": { $ref: "#/components/responses/RateLimited" }
+  /api/sites:
+    get:
+      tags: [cluster]
+      operationId: listSites
+      summary: Local host and reporting follower sites.
+      responses:
+        "200": { description: List of sites. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/series/peers:
+    get:
+      tags: [series]
+      operationId: getSeriesPeers
+      summary: Series for one target UID across all other sites.
+      parameters:
+        - name: uid
+          in: query
+          required: true
+          schema: { type: string }
+        - name: node
+          in: query
+          schema: { type: integer }
+        - name: minutes
+          in: query
+          schema: { type: integer }
+        - name: from
+          in: query
+          schema: { type: integer }
+        - name: to
+          in: query
+          schema: { type: integer }
+      responses:
+        "200": { description: Peer series aligned to the same window. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/cluster/report:
+    post:
+      tags: [cluster]
+      operationId: postClusterReport
+      summary: Accept a batch of follower target metadata and probe rounds (leader).
+      security:
+        - node: []
+      responses:
+        "200": { description: Report accepted. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
   /api/cluster/config:
     get:
       tags: [cluster]

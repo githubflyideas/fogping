@@ -11,8 +11,9 @@ The coupling is loose on purpose:
   was started with `--leader`.
 - A follower that cannot reach the leader keeps probing what it last had. So
   does one that has been revoked.
-- Each host keeps its own history in its own database. (Sending results back
-  to the leader is planned, not built.)
+- Each host keeps its own history in its own database. Followers also report
+  their results to the leader (below), so one page can compare sites; the
+  follower's own database stays the original.
 - Every follower probes every target of the leader. There is no assignment of
   targets to nodes; a follower that should not probe one stops it locally.
 
@@ -96,6 +97,40 @@ instead of starting their history again.
 The leader's own `synced` targets, if it ever had any, are not passed on: a
 leader serves only its local targets.
 
+## Reporting results to the leader
+
+Every 20 seconds a follower pushes its new probe rounds to the leader
+(`POST /api/cluster/report`, node token), in batches of 200, draining a
+backlog without waiting for the next tick. Each report also carries the
+follower's complete active-target list, so it doubles as a heartbeat — an
+idle follower stays "online" — and a target deleted or stopped on the
+follower disappears from the leader's view of that site, history included.
+
+Local targets report too, not only synced ones: their names, hosts and
+rounds gather on the leader. That is the point of the Sites page, but know
+it before adding a private target to a follower.
+
+Details worth knowing:
+
+- Rounds are marked reported in the follower's database, so same-second
+  batches and late-flushed rounds are not skipped.
+- If the leader is unreachable, rounds wait. After 6 hours the follower
+  gives up on the oldest ones: the count is logged on the follower and
+  carried in the next successful report, where the leader logs it too.
+  Nothing is dropped silently.
+- The leader validates every report (counts, field lengths, sent/recv,
+  samples, timestamps). A round stamped in the future or older than a week
+  is dropped on its own and logged; the rest of the batch still lands.
+- On the leader, follower history is raw rounds only, kept for the same
+  hot window as local raw rounds; long windows are bucketed from those.
+  The anomalies page still shows this host only.
+- Revoking a node deletes its reported targets and rounds on the leader.
+
+The leader's web UI gains a **Sites** page (each site's status, version and
+target count), a site selector on the dashboard, and an "other nodes"
+expansion on a chart that draws the same target from the other sites on a
+shared axis. fogping still never alerts: site status is display only.
+
 ## Local targets on a follower
 
 A follower with `--edit` can add its own targets. They are marked `local`, and
@@ -163,7 +198,7 @@ revoke the node. Run them while the follower's service is stopped.
 | Join code | Leader memory only | Shown once; SHA-256 keyed; expires; limited uses |
 | Node token | Follower `cluster.json` | 256 random bits; file mode 0600 |
 | Node token | Leader database | SHA-256 only |
-| Wrong codes and tokens | Leader | Throttled per address, apart from logins |
+| Wrong codes and tokens | Leader | Throttled per address; join, config and report throttles are separate |
 | Requests | Network | Use `https://` across untrusted networks; redirects are never followed |
 
 ## API
@@ -178,5 +213,7 @@ The routes are in [API.md](API.md#clusters) and
 | DELETE | /api/cluster/nodes/{id} | Leader, signed in, `--edit` |
 | POST | /api/cluster/join | Follower, with a join code |
 | GET | /api/cluster/config | Follower, with its node token |
+| POST | /api/cluster/report | Follower, with its node token |
+| GET | /api/sites | Anyone signed in: this host plus reporting followers |
 | POST | /api/targets/{id}/stop | Follower, signed in, `--edit` |
 | POST | /api/targets/{id}/resume | Follower, signed in, `--edit` |

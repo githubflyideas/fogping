@@ -199,6 +199,7 @@ func (s *Store) revokeNode(id int64) error {
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errNotFound
 	}
+	s.deleteNodeData(id)
 	return nil
 }
 

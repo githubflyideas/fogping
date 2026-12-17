@@ -26,6 +26,7 @@ var migrations = []func(tx *sql.Tx) error{
 	migrateV4,
 	migrateV5,
 	migrateV6,
+	migrateV7,
 }
 
 func schemaVersion() int { return len(migrations) }
@@ -242,6 +243,49 @@ func migrateV5(tx *sql.Tx) error {
 func migrateV6(tx *sql.Tx) error {
 	_, err := tx.Exec(`CREATE TABLE settings (k TEXT PRIMARY KEY, v TEXT NOT NULL)`)
 	return err
+}
+
+// migrateV7 adds follower metric reporting: node_targets / node_rounds on the
+// leader, last_report_at on cluster_nodes, and rounds.reported on the
+// follower, which marks rounds already pushed to the leader (a flag, not a
+// timestamp cursor, so same-second and late-flushed rounds are not skipped).
+func migrateV7(tx *sql.Tx) error {
+	for _, stmt := range []string{
+		`ALTER TABLE cluster_nodes ADD COLUMN last_report_at INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE rounds ADD COLUMN reported INTEGER NOT NULL DEFAULT 0`,
+		`CREATE INDEX rounds_unreported ON rounds(t, target_id) WHERE reported = 0`,
+		`CREATE TABLE node_targets (
+		   node_id      INTEGER NOT NULL,
+		   uid          TEXT    NOT NULL,
+		   name         TEXT    NOT NULL,
+		   type         TEXT    NOT NULL DEFAULT 'icmp',
+		   host         TEXT    NOT NULL DEFAULT '',
+		   port         INTEGER NOT NULL DEFAULT 0,
+		   interval_sec INTEGER NOT NULL DEFAULT 0,
+		   pace         TEXT    NOT NULL DEFAULT '',
+		   grp          TEXT    NOT NULL DEFAULT '',
+		   origin       TEXT    NOT NULL DEFAULT 'synced',
+		   last_t       INTEGER NOT NULL DEFAULT 0,
+		   PRIMARY KEY (node_id, uid)
+		 ) WITHOUT ROWID`,
+		`CREATE TABLE node_rounds (
+		   node_id    INTEGER NOT NULL,
+		   target_uid TEXT    NOT NULL,
+		   t          INTEGER NOT NULL,
+		   sent       INTEGER NOT NULL,
+		   recv       INTEGER NOT NULL,
+		   samples    BLOB,
+		   burst      INTEGER NOT NULL DEFAULT 0,
+		   z          REAL    NOT NULL DEFAULT 0,
+		   err        TEXT    NOT NULL DEFAULT '',
+		   PRIMARY KEY (node_id, target_uid, t)
+		 ) WITHOUT ROWID`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return fmt.Errorf("migrateV7: %w", err)
+		}
+	}
+	return nil
 }
 
 // backupBeforeUpgrade copies the database before a schema upgrade. An upgraded

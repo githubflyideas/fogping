@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -151,6 +152,15 @@ func (a *webApp) handleSummary(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		win = d
+	}
+	if nodeID, _ := strconv.ParseInt(r.URL.Query().Get("node"), 10, 64); nodeID > 0 {
+		sum, err := buildNodeSummary(a.store, nodeID, win, time.Now())
+		if err != nil {
+			jsonErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, sum)
+		return
 	}
 	writeJSON(w, buildSummary(a.store, a.run.Targets(), win, time.Now()))
 }
