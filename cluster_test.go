@@ -739,3 +739,63 @@ func TestFollowerGuards(t *testing.T) {
 		t.Fatal("--leave=drop left the cluster")
 	}
 }
+
+func TestFollowerReapply(t *testing.T) {
+	for _, mode := range []string{"resume", "rename", "retry"} {
+		t.Run(mode, func(t *testing.T) {
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			h := newClusterHarness(t)
+			a, err := h.leader.CreateTarget(tcpTarget("a"))
+			must(err)
+			f, err := h.join(t, "node", h.code(t, ""))
+			must(err)
+			c := newFollower(f)
+			s := newTestStore(t)
+			r := NewRunner(ProbeCfg{IntervalSec: 3600, Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
+			defer r.apply(nil)
+			switch mode {
+			case "resume":
+				c.syncOnce(s, r)
+				_, _, _, id := originOf(t, s, "a")
+				must(s.StopTarget(id))
+				must(r.Reload())
+				must(s.ResumeTarget(id))
+			case "rename":
+				local, err := s.CreateTarget(tcpTarget("a"))
+				must(err)
+				c.syncOnce(s, r)
+				if len(c.snapshot().Conflicts) != 1 {
+					t.Fatal("expected a conflict")
+				}
+				local.Name = "other"
+				_, err = s.UpdateTarget(local)
+				must(err)
+			case "retry":
+				_, err := s.db.Exec("CREATE TRIGGER fail BEFORE INSERT ON targets BEGIN SELECT RAISE(ABORT, 'temporary'); END")
+				must(err)
+				c.syncOnce(s, r)
+				if c.snapshot().LastError == "" {
+					t.Fatal("expected an apply error")
+				}
+				_, err = s.db.Exec("DROP TRIGGER fail")
+				must(err)
+			}
+			c.syncOnce(s, r)
+			st := c.snapshot()
+			if st.LastError != "" || len(st.Conflicts) != 0 || st.AppliedRevision != h.leader.clusterRevision() {
+				t.Fatalf("sync: %+v", st)
+			}
+			for _, target := range r.Targets() {
+				if target.UID == a.UID && target.Origin == originSynced {
+					return
+				}
+			}
+			t.Fatal("synced target not running")
+		})
+	}
+}

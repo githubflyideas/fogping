@@ -618,6 +618,7 @@ func (s *Store) Retention(now time.Time, rawDays, keepDays int) {
 				log.Printf("retention: dropped %d raw rounds older than %dd", n, rawDays)
 			}
 		}
+		s.retainNodeRounds(cut)
 	}
 	if keepDays > 0 {
 		s.db.Exec(`DELETE FROM rounds_hourly WHERE t < ?`, now.AddDate(0, 0, -keepDays).Unix())

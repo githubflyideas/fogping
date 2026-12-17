@@ -144,6 +144,7 @@ func main() {
 	go housekeeping(cfg, store, stop)
 	if cluster.isFollower() {
 		go cluster.syncLoop(store, run, stop)
+		go cluster.reportLoop(store, stop)
 	}
 
 	mode := "read-only targets (restart with --edit to change them in the web UI)"

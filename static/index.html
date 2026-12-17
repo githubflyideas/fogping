@@ -224,6 +224,17 @@
   .code-out pre { background:var(--surface-2); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; user-select:all; }
   #codeForm label { font-size:12px; color:var(--ink-muted); }
   .set { display:grid; grid-template-columns:160px 1fr; gap:var(--space-3) var(--space-4); align-items:center; justify-items:start; }
+  .site-row { cursor:pointer; }
+  .site-row:hover td { background:var(--surface-2); }
+  .site-dot { display:inline-block; width:8px; height:8px; border-radius:4px; margin-right:6px; vertical-align:middle; background:var(--ok); }
+  .site-dot.delayed { background:var(--warn-text); }
+  .site-dot.offline { background:var(--crit-text); }
+  .peers { margin-top:var(--space-3); padding-top:var(--space-3); border-top:1px solid var(--line); display:flex; flex-direction:column; gap:var(--space-3); }
+  .peer-card { border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-2) var(--space-3); background:var(--surface-1); }
+  .peer-head { display:flex; align-items:center; gap:var(--space-2); margin-bottom:var(--space-1); font-size:13px; }
+  .peer-head b { font-weight:600; }
+  .peer-head .peer-meta { margin-left:auto; font-size:12px; color:var(--ink-muted); font-family:var(--font-mono); }
+  .peer-empty { font-size:12px; color:var(--ink-muted); padding:var(--space-2) 0; }
 
   @media (max-width: 860px) {
     .topbar { gap:var(--space-2); padding:0 var(--space-3); }
@@ -259,6 +270,7 @@
   <nav class="side" aria-label="Main">
     <a class="nav" href="#/" data-route="dash" data-i18n="navDash">Dashboard</a>
     <a class="nav" href="#/targets" data-route="targets" data-i18n="navTargets">Targets</a>
+    <a class="nav" href="#/sites" data-route="sites" data-i18n="navSites">Sites</a>
     <a class="nav" href="#/anomalies" data-route="anom"><span data-i18n="navAnom">Anomalies</span><span class="count" id="anomCount" hidden></span></a>
     <a class="nav" href="#/settings" data-route="settings" data-i18n="navSettings">Settings</a>
     <div class="foot">
@@ -279,6 +291,7 @@
           <p class="sum" id="dashSum"></p>
         </div>
         <div class="right">
+          <select class="field" id="siteSel" aria-label="Site"></select>
           <div class="legend" aria-hidden="true">
             <span><i class="lo"></i>p10–p90</span>
             <span><i class="li"></i>p25–p75</span>
@@ -292,6 +305,17 @@
       </div>
       <div class="panels" id="panels"></div>
       <p class="empty" id="dashEmpty" hidden></p>
+    </section>
+
+    <!-- Sites: local host plus any reporting followers. -->
+    <section data-page="sites" hidden>
+      <div class="head"><div><h1 data-i18n="navSites">Sites</h1><p class="sum" id="sitesSum"></p></div></div>
+      <div class="card">
+        <table class="t">
+          <thead><tr><th data-i18n="colSite">Site</th><th data-i18n="colStatus">Status</th><th data-i18n="colRole">Role</th><th data-i18n="colVer">Version</th><th data-i18n="colLastReport">Last report</th><th data-i18n="footTargets">Targets</th></tr></thead>
+          <tbody id="siteRows"></tbody>
+        </table>
+      </div>
     </section>
 
     <!-- Anomalies: what is wrong now. Record only: nothing here sends a notice. -->
@@ -482,7 +506,11 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const DICT = {
   zh: {
     skip: '跳到内容', search: '搜索', searchPh: '搜索目标、地址、分组', language: '界面语言',
-    run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navAnom: '异常', navSettings: '设置',
+    run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navSites: '站点', navAnom: '异常', navSettings: '设置',
+    sitesSum: '共 {0} 个站点', colSite: '站点', colRole: '角色', colVer: '版本', colLastReport: '最后上报', roleLeader: '主节点', roleFollower: '从节点', roleNone: '单机',
+    siteSelf: '本机', site_online: '在线', site_delayed: '延迟', site_offline: '离线',
+    otherNodes: '其他节点的该项数据', peersLoading: '正在加载其他站点数据…', peersNone: '当前没有其他站点',
+    peersNoTarget: '该站点未配置或未上报此目标', peersOffline: '无数据 · 探测点离线',
     footTargets: '目标', footRetention: '保留', days: '{0} 天', range: '时间范围', lgMedian: '中位数', lgLoss: '丢包',
     dashSum: '{0} 个目标 · 过去 {1} · 更新于 {2}', dashSumAnom: '{0} 个目标，{3} 个异常 · 过去 {1} · 更新于 {2}',
     noTargets: '暂无目标。', noTargetsEdit: '暂无目标。请在「目标」页添加。', noMatch: '无匹配「{0}」的目标。',
@@ -545,7 +573,11 @@ const DICT = {
   },
   ja: {
     skip: '本文へ移動', search: '検索', searchPh: 'ターゲット・アドレス・グループを検索', language: '表示言語',
-    run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navAnom: '異常', navSettings: '設定',
+    run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navSites: 'サイト', navAnom: '異常', navSettings: '設定',
+    sitesSum: '{0} サイト', colSite: 'サイト', colRole: '役割', colVer: 'バージョン', colLastReport: '最終報告', roleLeader: 'リーダー', roleFollower: 'フォロワー', roleNone: '単体',
+    siteSelf: 'このホスト', site_online: 'オンライン', site_delayed: '遅延', site_offline: 'オフライン',
+    otherNodes: '他ノードのデータ', peersLoading: '他サイトのデータを読み込み中…', peersNone: '他のサイトはありません',
+    peersNoTarget: 'このサイトに該当ターゲットはありません', peersOffline: 'データなし · オフライン',
     footTargets: 'ターゲット', footRetention: '保存', days: '{0} 日', range: '期間', lgMedian: '中央値', lgLoss: 'ロス',
     dashSum: '{0} ターゲット · 直近 {1} · {2} 更新', dashSumAnom: '{0} ターゲット、異常 {3} · 直近 {1} · {2} 更新',
     noTargets: 'ターゲットはまだありません。', noTargetsEdit: 'ターゲットがありません。「ターゲット」ページで追加してください。', noMatch: '「{0}」に一致するターゲットはありません。',
@@ -608,7 +640,11 @@ const DICT = {
   },
   en: {
     skip: 'Skip to content', search: 'Search', searchPh: 'Search targets, addresses, groups', language: 'Language',
-    run: 'Probing', runBad: 'Connection lost', navDash: 'Dashboard', navTargets: 'Targets', navAnom: 'Anomalies', navSettings: 'Settings',
+    run: 'Probing', runBad: 'Connection lost', navDash: 'Dashboard', navTargets: 'Targets', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Settings',
+    sitesSum: '{0} site(s)', colSite: 'Site', colRole: 'Role', colVer: 'Version', colLastReport: 'Last report', roleLeader: 'Leader', roleFollower: 'Follower', roleNone: 'Standalone',
+    siteSelf: 'This host', site_online: 'Online', site_delayed: 'Delayed', site_offline: 'Offline',
+    otherNodes: 'Other nodes', peersLoading: 'Loading other sites…', peersNone: 'No other sites available',
+    peersNoTarget: 'This site does not have or report this target', peersOffline: 'No data · offline',
     footTargets: 'Targets', footRetention: 'Kept', days: '{0} days', range: 'Time range', lgMedian: 'median', lgLoss: 'loss',
     dashSum: '{0} targets · last {1} · updated {2}', dashSumAnom: '{0} targets, {3} anomalous · last {1} · updated {2}',
     noTargets: 'No targets yet.', noTargetsEdit: 'No targets yet. Add one on the Targets page.', noMatch: 'No target matches "{0}".',
@@ -747,6 +783,8 @@ let range = localStorage.getItem('fp_range');
 if (!RANGES[range]) range = '6h';
 let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
 let cfgs = [];            // GET /api/targets: interval, pace, options per target
+let sites = [];           // GET /api/sites: local host + reporting followers
+let currentSite = 0;      // 0 = local host, >0 = follower node id
 let info = {};            // GET /api/version
 let cluster = { role: 'standalone' }; // GET /api/cluster
 let reg = {};             // GET /api/registration
@@ -867,11 +905,11 @@ const TICKS = [300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 1728
 // Loss strip steps (by lightness): up to 1%, 5%, 20%, above.
 const lossVar = l => l <= 1 ? '--loss-1' : l <= 5 ? '--loss-2' : l <= 20 ? '--loss-3' : '--loss-4';
 
-function drawChart(svg, m, uid) {
+function drawChart(svg, m, uid, forceMax) {
   const W = Math.max(320, Math.round(svg.clientWidth || svg.parentNode.clientWidth || 900)), H = 212;
   const L = 52, R = W - 12, top = 16, bot = 168;
   const x = t => Math.max(L, Math.min(R, L + (t - m.from) / (m.to - m.from) * (R - L)));
-  const vmax = Math.max(0, ...m.buckets.filter(b => b.q).map(b => b.q[4]));
+  const vmax = forceMax != null ? forceMax : Math.max(0, ...m.buckets.filter(b => b.q).map(b => b.q[4]));
   const ys = yScale(vmax), y = v => bot - Math.min(v, ys.max) / ys.max * (bot - top);
   const f = v => v.toFixed(1);
   const mono = 'font-family:var(--font-mono);font-size:11px';
@@ -992,7 +1030,7 @@ function fillHead(p) {
 }
 function showNote(p, text) { p.svg.style.display = 'none'; p.note.hidden = false; p.note.textContent = text; }
 function drawPanel(p) {
-  const c = series.get(`${p.item.name}|${range}`);
+  const c = series.get(`${currentSite}|${p.item.name}|${range}`);
   if (!c) { p.model = null; fillHead(p); return showNote(p, T('loading')); }
   if (c.error) return showNote(p, T('fetchFail', c.error));
   p.model = c.model;
@@ -1003,7 +1041,7 @@ function drawPanel(p) {
 }
 
 function enqueue(p) {
-  const c = series.get(`${p.item.name}|${range}`);
+  const c = series.get(`${currentSite}|${p.item.name}|${range}`);
   if (p.queuedRange === range || (c && Date.now() - c.at < 55000)) return;
   if (p.queuedRange) { p.wantRange = range; return; }
   p.queuedRange = range; queue.push(p); pump();
@@ -1023,11 +1061,12 @@ async function loadSeries(p) {
   const name = p.item.name, r = range, span = RANGES[r];
   const to = Math.floor(Date.now() / 1000), from = to - span;
   try {
-    const d = await getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=${span / 60}`);
+    const nq = currentSite > 0 ? `&node=${currentSite}` : '';
+    const d = await getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=${span / 60}${nq}`);
     const c = cfgOf(name);
-    series.set(`${name}|${r}`, { at: Date.now(), model: buildModel(d, from, to, c ? c.interval_sec : 60) });
+    series.set(`${currentSite}|${name}|${r}`, { at: Date.now(), model: buildModel(d, from, to, c ? c.interval_sec : 60) });
   } catch (e) {
-    series.set(`${name}|${r}`, { at: Date.now(), error: e.message });
+    series.set(`${currentSite}|${name}|${r}`, { at: Date.now(), error: e.message });
   }
   if (r === range && panels.get(p.item.id) === p) drawPanel(p);
 }
@@ -1080,9 +1119,65 @@ function openPop(p) {
   const mAvail = metric(T('mAvail'), d ? fmtPct(d.avail) : '…', T('sAvail'));
   topBox.append(mP50, mP95, mJit, mLoss, mAvail);
   const acts = el('div', 'acts');
-  if (info.editable && synced(c)) {
+  let peersBox = null;
+  if (it.uid) {
+    const peerBtn = button(T('otherNodes'), '', async () => {
+      if (peersBox && !peersBox.hidden) { peersBox.hidden = true; return; }
+      if (!peersBox) {
+        peersBox = el('div', 'peers');
+        pop.append(peersBox);
+      }
+      peersBox.hidden = false;
+      peersBox.replaceChildren(el('p', 'peer-empty', T('peersLoading')));
+      const span = RANGES[range];
+      try {
+        const res = await getJSON(`/api/series/peers?uid=${encodeURIComponent(it.uid)}&node=${currentSite}&minutes=${span / 60}`);
+        if (p.pop !== pop) return;
+        peersBox.replaceChildren();
+        const peers = (res && res.peers) || [];
+        if (!peers.length) {
+          peersBox.append(el('p', 'peer-empty', T('peersNone')));
+          return;
+        }
+        const from = res.from, to = res.to;
+        const models = peers.map(pr => ({
+          pr,
+          m: pr.has_target && pr.series ? buildModel(pr.series, from, to, c ? c.interval_sec : 60) : null,
+        }));
+        const sharedMax = Math.max(0,
+          ...(p.model ? p.model.buckets.filter(b => b.q).map(b => b.q[4]) : []),
+          ...models.flatMap(x => x.m ? x.m.buckets.filter(b => b.q).map(b => b.q[4]) : [])
+        );
+        models.forEach(({ pr, m }, idx) => {
+          const card = el('div', 'peer-card');
+          const head = el('div', 'peer-head');
+          const dot = el('span', 'site-dot ' + (pr.status || 'offline'));
+          head.append(dot, el('b', '', pr.self ? `${pr.name} (${T('siteSelf')})` : pr.name));
+          head.append(el('span', 'peer-meta', T('site_' + (pr.status || 'offline'))));
+          card.append(head);
+          if (!pr.has_target) {
+            card.append(el('div', 'peer-empty', T('peersNoTarget')));
+          } else if (!m || !m.buckets.some(b => b.q || b.loss > 0)) {
+            card.append(el('div', 'peer-empty', pr.status === 'offline' ? T('peersOffline') : T('noData')));
+          } else {
+            const svg = document.createElementNS(SVGNS, 'svg');
+            svg.style.width = '100%'; svg.style.height = '212px'; svg.style.display = 'block';
+            card.append(svg);
+            peersBox.append(card);
+            drawChart(svg, m, `peer-${it.id}-${idx}`, sharedMax);
+            return;
+          }
+          peersBox.append(card);
+        });
+      } catch (e) {
+        if (p.pop === pop) peersBox.replaceChildren(el('p', 'err', e.message));
+      }
+    });
+    acts.append(peerBtn);
+  }
+  if (currentSite === 0 && info.editable && synced(c)) {
     acts.append(button(T('pause'), '', () => { closePop(p); stopTarget(c); }));
-  } else if (info.editable && c) {
+  } else if (currentSite === 0 && info.editable && c) {
     acts.append(button(T('edit'), '', () => { closePop(p); location.hash = '#/targets'; setTimeout(() => fillForm(c), 0); }));
   }
   topBox.append(acts);
@@ -1552,7 +1647,7 @@ $('lang').addEventListener('change', () => setLang($('lang').value));
 $('lang2').addEventListener('change', () => setLang($('lang2').value));
 
 // ---- routing, search, refresh -------------------------------------------------------
-const ROUTES = { '': 'dash', 'targets': 'targets', 'anomalies': 'anom', 'settings': 'settings' };
+const ROUTES = { '': 'dash', 'targets': 'targets', 'sites': 'sites', 'anomalies': 'anom', 'settings': 'settings' };
 const SET_TABS = ['general', 'cluster', 'registration', 'branding'];
 let route = 'dash', setTab = 'general';
 function applyRoute() {
@@ -1569,9 +1664,57 @@ function applyRoute() {
   if (openP) closePop(openP);
   renderAll();
 }
+function renderSiteSelect() {
+  const sel = $('siteSel');
+  if (!sel) return;
+  const list = sites.length ? sites : [{ id: 0, name: T('siteSelf'), self: true, status: 'online' }];
+  sel.replaceChildren();
+  list.forEach(st => {
+    const o = el('option', '', st.self ? `${st.name} (${T('siteSelf')})` : st.name);
+    o.value = String(st.id);
+    if (st.id === currentSite) o.selected = true;
+    sel.append(o);
+  });
+}
+function setSite(id) {
+  currentSite = Number(id) || 0;
+  for (const p of panels.values()) { io.unobserve(p.wrap); p.wrap.remove(); }
+  panels.clear();
+  if (openP) closePop(openP);
+  if (route !== 'dash') location.hash = '#/';
+  refresh(false);
+}
+function renderSites() {
+  const rows = $('siteRows'), sum = $('sitesSum');
+  if (!rows) return;
+  const list = sites.length ? sites : [{ id: 0, name: T('siteSelf'), self: true, role: 'standalone', status: 'online', version: info.version || '', last_report_at: 0, target_count: (summary.targets || []).length }];
+  sum.textContent = T('sitesSum', list.length);
+  rows.replaceChildren();
+  list.forEach(st => {
+    const tr = el('tr', 'site-row');
+    tr.addEventListener('click', () => setSite(st.id));
+    const nameTd = el('td');
+    nameTd.append(el('span', 'site-dot ' + (st.status || 'offline')), el('b', '', st.self ? `${st.name} (${T('siteSelf')})` : st.name));
+    const roleLabel = st.role === 'leader' ? T('roleLeader') : st.role === 'follower' ? T('roleFollower') : T('roleNone');
+    const lr = st.self ? T('justNow') : (st.last_report_at ? ago(st.last_report_at) : '–');
+    tr.append(nameTd, el('td', '', T('site_' + (st.status || 'offline'))), el('td', '', roleLabel),
+      el('td', 'mono', st.version || '–'), el('td', '', lr), el('td', 'mono', String(st.target_count ?? '–')));
+    rows.append(tr);
+  });
+}
+async function loadSites() {
+  try {
+    const res = await getJSON('/api/sites');
+    if (Array.isArray(res)) sites = res;
+  } catch (e) {}
+  if (sites.length && !sites.some(st => st.id === currentSite)) currentSite = 0;
+  renderSiteSelect();
+}
 function renderAll() {
+  renderSiteSelect();
   if (route === 'dash') renderDash();
   if (route === 'targets') renderTargets();
+  if (route === 'sites') renderSites();
   if (route === 'settings') renderSettings();
   renderAnom();
   $('fTargets').textContent = (summary.targets || []).length;
@@ -1581,6 +1724,7 @@ function renderAll() {
 }
 function setQuery(v) { query = v.trim(); $('q').value = v; renderAll(); }
 $('q').addEventListener('input', () => { query = $('q').value.trim(); renderAll(); });
+$('siteSel').addEventListener('change', () => setSite($('siteSel').value));
 document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
   range = b.dataset.r; localStorage.setItem('fp_range', range);
   renderDash();
@@ -1595,8 +1739,9 @@ window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() =
 async function refresh(withTargets) {
   const win = Math.min(RANGES[range], 86400) / 60;
   try {
-    const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m`),
-      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster(),
+    const nq = currentSite > 0 ? `&node=${currentSite}` : '';
+    const [s, t] = await Promise.all([getJSON(`/api/summary?window=${win}m${nq}`),
+      (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster(), loadSites(),
       withTargets ? loadRegistration() : Promise.resolve()]);
     summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
     if (t) cfgs = t;
