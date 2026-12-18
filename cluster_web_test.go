@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -140,4 +141,41 @@ func TestFollowFromTheWebUIRespectsPublicOnly(t *testing.T) {
 	if w.Code == http.StatusOK || hits != 0 || strings.Contains(w.Body.String(), "INTERNAL_REACHED") {
 		t.Fatalf("public-only join reached loopback: %d %s (hits %d)", w.Code, w.Body, hits)
 	}
+}
+
+// The role can change from the web UI while leader-only requests are in
+// flight: none of them may panic, and a join attempt always gives back its
+// address's slot.
+func TestRoleChangeDuringLeaderRequests(t *testing.T) {
+	old := loginFailDelay
+	loginFailDelay = 0
+	t.Cleanup(func() { loginFailDelay = old })
+	h, _ := standaloneMux(t)
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	hit := func(method, path, body string) {
+		defer wg.Done()
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			req := httptest.NewRequest(method, "http://fp.local"+path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.RemoteAddr = "192.0.2.1:1234"
+			h.ServeHTTP(httptest.NewRecorder(), req)
+		}
+	}
+	wg.Add(4)
+	go hit("POST", "/api/cluster/join", `{"code":"wrong","node_name":"n"}`)
+	go hit("POST", "/api/cluster/join-codes", `{}`)
+	go hit("GET", "/api/sites", "")
+	go hit("GET", "/api/series/peers?uid=x", "")
+	for i := 0; i < 300; i++ {
+		post(h, "/api/cluster/leader", `{}`)
+		post(h, "/api/cluster/leave", `{}`)
+	}
+	close(stop)
+	wg.Wait()
 }

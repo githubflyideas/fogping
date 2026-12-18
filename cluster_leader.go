@@ -264,18 +264,22 @@ const (
 	hdrVersion         = "Fogping-Version"
 )
 
-func (a *webApp) leaderOnly(w http.ResponseWriter) bool {
-	if a.cfg.cluster() == nil || a.cfg.cluster().Role != roleLeader {
+// leaderOnly loads the role once and returns it: the web UI can change it at
+// any moment, so a handler must keep using this pointer, never load it again.
+func (a *webApp) leaderOnly(w http.ResponseWriter) (*Cluster, bool) {
+	c := a.cfg.cluster()
+	if c == nil || c.Role != roleLeader {
 		jsonErr(w, http.StatusNotFound, "this fogping is not a cluster leader (start it with --leader)")
-		return false
+		return nil, false
 	}
-	return true
+	return c, true
 }
 
 // handleJoin admits a node for a join code. It needs no login: the code is the
 // credential, and wrong codes count against the address like wrong passwords.
 func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
-	if !a.leaderOnly(w) {
+	c, ok := a.leaderOnly(w)
+	if !ok {
 		return
 	}
 	var body struct {
@@ -296,14 +300,21 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 		jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
 		return
 	}
+	settled := false
+	defer func() { // whatever happens below, the address's attempt slot is given back
+		if !settled {
+			a.joinThrottle.release(key)
+		}
+	}()
 	token := newNodeToken()
 	var id int64
 	now := time.Now()
-	err = a.cfg.cluster().codes.use(body.Code, now, func() error {
+	err = c.codes.use(body.Code, now, func() error {
 		var err error
 		id, err = a.store.addNode(name, sha256Hex(token), now, a.cfg.Reg.nodeLimit(now))
 		return err
 	})
+	settled = true
 	switch {
 	case errors.Is(err, errBadCode):
 		a.joinThrottle.fail(key)
@@ -331,7 +342,7 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 // unchanged one costs a 304.
 func (a *webApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !a.leaderOnly(w) {
+	if _, ok := a.leaderOnly(w); !ok {
 		return
 	}
 	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -371,7 +382,8 @@ func (a *webApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 
 // createJoinCode is a console write: --edit, a session, same origin.
 func (a *webApp) createJoinCode(w http.ResponseWriter, r *http.Request, _ int64) {
-	if !a.leaderOnly(w) {
+	c, ok := a.leaderOnly(w)
+	if !ok {
 		return
 	}
 	body := struct {
@@ -397,13 +409,13 @@ func (a *webApp) createJoinCode(w http.ResponseWriter, r *http.Request, _ int64)
 		jsonErr(w, http.StatusBadRequest, fmt.Sprintf("uses must be 1 to %d", joinCodeUsesMax))
 		return
 	}
-	code, exp := a.cfg.cluster().codes.issue(ttl, uses, time.Now())
+	code, exp := c.codes.issue(ttl, uses, time.Now())
 	log.Printf("cluster: join code created (%d use(s), expires %s)", uses, exp.Format(time.RFC3339))
 	writeJSON(w, map[string]any{"code": code, "expires_at": exp.Unix(), "uses": uses})
 }
 
 func (a *webApp) revokeClusterNode(w http.ResponseWriter, r *http.Request, id int64) {
-	if !a.leaderOnly(w) {
+	if _, ok := a.leaderOnly(w); !ok {
 		return
 	}
 	switch err := a.store.revokeNode(id); {

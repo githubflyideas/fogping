@@ -770,7 +770,7 @@ func buildNodeSummary(store *Store, nodeID int64, win time.Duration, now time.Ti
 
 // handleReport is POST /api/cluster/report (follower -> leader).
 func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
-	if !a.leaderOnly(w) {
+	if _, ok := a.leaderOnly(w); !ok {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -834,8 +834,8 @@ func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
 // handleSites is GET /api/sites (always returns at least the local host).
 func (a *webApp) handleSites(w http.ResponseWriter, r *http.Request) {
 	role := ""
-	if a.cfg.cluster() != nil {
-		role = a.cfg.cluster().Role
+	if c := a.cfg.cluster(); c != nil {
+		role = c.Role
 	}
 	sites, err := a.store.listSites(role, len(a.run.Targets()), time.Now())
 	if err != nil {
@@ -868,8 +868,8 @@ func (a *webApp) handleSeriesPeers(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := peerSeriesResp{UID: uid, From: from, To: to, Peers: []peerSeries{}}
 	role := ""
-	if a.cfg.cluster() != nil {
-		role = a.cfg.cluster().Role
+	if c := a.cfg.cluster(); c != nil {
+		role = c.Role
 	}
 	sites, err := a.store.listSites(role, len(a.run.Targets()), time.Now())
 	if err != nil {
