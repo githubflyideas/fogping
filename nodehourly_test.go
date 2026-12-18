@@ -121,3 +121,28 @@ func TestLateRoundDoesNotOverwriteArchivedHour(t *testing.T) {
 		t.Fatalf("archived hour after a late round: %+v", ser.Buckets)
 	}
 }
+
+func TestEveryNodeIsRolledUp(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now().UTC().Truncate(time.Hour)
+	old := now.Add(-3 * 24 * time.Hour).Unix()
+	const uid = "dddddddddddddddddddddddddddddddd"
+	for i, name := range []string{"a", "b", "c"} {
+		id, err := s.addNode(name, sha256Hex("tok-n"+name), time.Now(), 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := reportPayload{Protocol: clusterProtocol, Targets: []reportTarget{{UID: uid, Name: "x", Type: typeTCP, Host: "1.1.1.1", Port: 443}},
+			Rounds: []reportRound{{UID: uid, T: old + int64(i), S: 1, R: 1, MS: []float64{1}}}}
+		if _, _, err := s.applyReport(id, p, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Retention(now, 2, 93)
+	var raw, hourly int
+	s.db.QueryRow(`SELECT COUNT(*) FROM node_rounds`).Scan(&raw)
+	s.db.QueryRow(`SELECT COUNT(*) FROM node_rounds_hourly`).Scan(&hourly)
+	if raw != 0 || hourly != 3 {
+		t.Fatalf("raw %d hourly %d, want 0 and 3", raw, hourly)
+	}
+}

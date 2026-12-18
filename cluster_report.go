@@ -930,15 +930,46 @@ func (a *webApp) handleSeriesPeers(w http.ResponseWriter, r *http.Request) {
 }
 
 // rollupNodeRounds writes the buckets and deletes the raw rounds they were
-// made from in one transaction, and returns how many rounds it deleted.
+// made from, in one transaction per node, and returns how many it deleted.
 func (s *Store) rollupNodeRounds(cut int64) (int64, error) {
+	// One transaction per node keeps the write lock short: flushes and reports
+	// wait at most one node's day, not every node's.
+	idRows, err := s.db.Query(`SELECT DISTINCT node_id FROM node_rounds WHERE t < ?`, cut)
+	if err != nil {
+		return 0, err
+	}
+	var nodes []int64
+	for idRows.Next() {
+		var id int64
+		if err := idRows.Scan(&id); err != nil {
+			idRows.Close()
+			return 0, err
+		}
+		nodes = append(nodes, id)
+	}
+	idRows.Close()
+	if err := idRows.Err(); err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, id := range nodes {
+		n, err := s.rollupNode(id, cut)
+		if err != nil {
+			return total, err
+		}
+		total += n
+	}
+	return total, nil
+}
+
+func (s *Store) rollupNode(nodeID, cut int64) (int64, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
 	rows, err := tx.Query(`SELECT node_id, target_uid, t, sent, recv, samples, burst, z, err
-	                         FROM node_rounds WHERE t < ? ORDER BY node_id, target_uid, t`, cut)
+	                         FROM node_rounds WHERE node_id = ? AND t < ? ORDER BY target_uid, t`, nodeID, cut)
 	if err != nil {
 		return 0, err
 	}
@@ -995,7 +1026,7 @@ func (s *Store) rollupNodeRounds(cut int64) (int64, error) {
 			return 0, err
 		}
 	}
-	res, err := tx.Exec(`DELETE FROM node_rounds WHERE t < ?`, cut)
+	res, err := tx.Exec(`DELETE FROM node_rounds WHERE node_id = ? AND t < ?`, nodeID, cut)
 	if err != nil {
 		return 0, err
 	}
