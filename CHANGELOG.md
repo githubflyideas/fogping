@@ -3,7 +3,7 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.8.10 - 2026-12-18
 
 - Fixed a crash when the web UI stopped leading while leader-only
   requests were in flight; a join attempt caught in it could keep its
