@@ -145,3 +145,26 @@ func TestVersionHidesSettingsUntilLogin(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionsPrunesExpiredOnIssue(t *testing.T) {
+	s := &sessions{m: map[string]time.Time{
+		"expired-1": time.Now().Add(-time.Minute),
+		"expired-2": time.Now().Add(-time.Hour),
+		"active-1":  time.Now().Add(time.Hour),
+	}}
+	fresh := s.issue()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.m["expired-1"]; ok {
+		t.Error("expired-1 was not pruned")
+	}
+	if _, ok := s.m["expired-2"]; ok {
+		t.Error("expired-2 was not pruned")
+	}
+	if _, ok := s.m["active-1"]; !ok {
+		t.Error("active-1 was unexpectedly removed")
+	}
+	if _, ok := s.m[fresh]; !ok {
+		t.Error("newly issued token missing")
+	}
+}

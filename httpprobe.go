@@ -21,6 +21,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -136,25 +137,57 @@ func httpStatusOK(got, expect int) bool {
 // or returns an unacceptable status has no sample: that is what packet loss IS to
 // fogping. A 500 counts as loss because the service is not working, although the
 // network is fine.
+// httpHostHeaderName extracts the hostname (without optional port or IPv6
+// brackets) from a host_header value for TLS SNI and certificate verification.
+func httpHostHeaderName(h string) string {
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		return host
+	}
+	return strings.Trim(h, "[]")
+}
+
+func httpTransport(t TargetCfg, timeout time.Duration) *http.Transport {
+	dialer := &net.Dialer{Timeout: timeout, Control: guardConnect}
+	tr := &http.Transport{
+		// Every probe opens a fresh connection. With reuse, probes 2..N would
+		// skip DNS, TCP and TLS and measure only the server: a much smaller
+		// number than probe 1.
+		DisableKeepAlives: true,
+		// In public-only mode every connection, redirects included, is checked
+		// on the address actually connected to (see publiconly.go).
+		DialContext:     dialer.DialContext,
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, // certificates ARE verified
+		Proxy:           nil,                                       // never a proxy taken from the environment
+		// A server chooses how much it sends before the body. Bound it: the default is
+		// 1 MB per probe, from a machine we do not control.
+		MaxResponseHeaderBytes: 64 << 10,
+	}
+	if sniHost := httpHostHeaderName(t.OptString("host_header")); sniHost != "" {
+		// Virtual hosting over HTTPS needs SNI and certificate hostname checks
+		// to use host_header for the initial target, while redirects to other
+		// addresses still verify against the redirect's own host.
+		initialAddr := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
+		tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			serverName := sniHost
+			if !strings.EqualFold(addr, initialAddr) {
+				if h, _, err := net.SplitHostPort(addr); err == nil {
+					serverName = h
+				}
+			}
+			cfg := tr.TLSClientConfig.Clone()
+			cfg.ServerName = serverName
+			return (&tls.Dialer{NetDialer: dialer, Config: cfg}).DialContext(ctx, network, addr)
+		}
+	}
+	return tr
+}
+
 func httpRound(ctx context.Context, t TargetCfg, packets int, gap, timeout time.Duration) (Round, error) {
 	r := Round{T: time.Now().Unix(), S: packets}
 	follow := t.OptBool("follow_redirects")
 	client := &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{
-			// Every probe opens a fresh connection. With reuse, probes 2..N would
-			// skip DNS, TCP and TLS and measure only the server: a much smaller
-			// number than probe 1.
-			DisableKeepAlives: true,
-			// In public-only mode every connection, redirects included, is checked
-			// on the address actually connected to (see publiconly.go).
-			DialContext:     (&net.Dialer{Timeout: timeout, Control: guardConnect}).DialContext,
-			TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, // certificates ARE verified
-			Proxy:           nil,                                       // never a proxy taken from the environment
-			// A server chooses how much it sends before the body. Bound it: the default is
-			// 1 MB per probe, from a machine we do not control.
-			MaxResponseHeaderBytes: 64 << 10,
-		},
+		Timeout:   timeout,
+		Transport: httpTransport(t, timeout),
 		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
 			if !follow {
 				return http.ErrUseLastResponse // the redirect itself is the answer

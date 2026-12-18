@@ -196,12 +196,11 @@ func collect(ctx context.Context, fd int, raw bool, id int, nonce [4]byte, sendA
 			return
 		}
 		pkt := buf[:n]
-		if raw && n >= 20 { // a raw socket includes the IP header: strip it
-			ihl := int(pkt[0]&0x0f) * 4
-			if n <= ihl {
+		if raw { // a raw socket includes the IP header: strip it
+			var ok bool
+			if pkt, ok = stripIPv4Header(pkt); !ok {
 				continue
 			}
-			pkt = pkt[ihl:n]
 		}
 		if len(pkt) < 8+len(icmpMagic)+4 || pkt[0] != 0 { // echo replies only
 			continue
@@ -291,4 +290,17 @@ func tcpRound(ctx context.Context, host string, port, packets int, gap, timeout 
 		}
 	}
 	return r, nil
+}
+
+// stripIPv4Header strips the IPv4 header from a raw socket packet.
+// A valid IPv4 header is at least 20 bytes (IHL >= 5) and must leave payload bytes.
+func stripIPv4Header(pkt []byte) ([]byte, bool) {
+	if len(pkt) < 20 {
+		return nil, false
+	}
+	ihl := int(pkt[0]&0x0f) * 4
+	if ihl < 20 || len(pkt) <= ihl {
+		return nil, false
+	}
+	return pkt[ihl:], true
 }

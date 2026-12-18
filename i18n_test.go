@@ -11,7 +11,7 @@ import (
 // dictionary carries the full English key set, and each README carries
 // the logo and the switcher.
 func TestSixLanguagesComplete(t *testing.T) {
-	langs := []string{"en", "zh", "es", "ar", "fr", "ru"}
+	langs := []string{"en", "zh", "es", "ar", "fr", "ru", "ja"}
 	b, err := os.ReadFile("static/index.html")
 	if err != nil {
 		t.Fatal(err)
