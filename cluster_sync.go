@@ -123,7 +123,10 @@ func (a *syncApplier) parkRenames(valid []TargetCfg) error {
 	}
 	for _, t := range valid {
 		r := a.byUID[t.UID]
-		if r == nil || r.origin != originSynced || !r.active || r.stopped || r.name == t.Name {
+		// An inactive synced row in this batch is one a conflict set aside
+		// last time; it moves too, or the name it holds blocks the target that
+		// wants it until the leader changes something else.
+		if r == nil || r.origin != originSynced || r.stopped || r.name == t.Name {
 			continue
 		}
 		// Park whenever another target in this batch (existing or newly
@@ -155,17 +158,48 @@ func (a *syncApplier) unpark() error {
 		if len(r.name) < 6 || r.name[:6] != "\x00park:" {
 			continue // renamed for real during apply
 		}
-		if holder := a.byName[orig]; holder != nil && holder != r {
-			continue // name taken meanwhile; next sync can sort it out
+		name, err := a.freeName(r, orig)
+		if err != nil {
+			return err
 		}
-		if _, err := a.tx.Exec(`UPDATE targets SET name=? WHERE id=?`, orig, r.id); err != nil {
+		if _, err := a.tx.Exec(`UPDATE targets SET name=? WHERE id=?`, name, r.id); err != nil {
 			return err
 		}
 		delete(a.byName, r.name)
-		r.name = orig
-		a.byName[orig] = r
+		r.name = name
+		a.byName[name] = r
 	}
 	return nil
+}
+
+// freeName is orig when no other row holds it, else a legal stand-in that
+// stays recognisable (orig~uidprefix, then the uid); the next sync renames the
+// row to what the leader wants once that name is free.
+func (a *syncApplier) freeName(r *targetRow, orig string) (string, error) {
+	short := []rune(orig)
+	if len(short) > 55 {
+		short = short[:55]
+	}
+	tag := r.uid
+	if len(tag) > 8 {
+		tag = tag[:8]
+	}
+	for _, n := range []string{orig, string(short) + "~" + tag, r.uid, fmt.Sprintf("synced-%d", r.id)} {
+		if n == "" {
+			continue
+		}
+		if h := a.byName[n]; h != nil && h != r {
+			continue
+		}
+		var taken int
+		if err := a.tx.QueryRow(`SELECT COUNT(*) FROM targets WHERE name = ? AND id <> ?`, n, r.id).Scan(&taken); err != nil {
+			return "", err
+		}
+		if taken == 0 {
+			return n, nil
+		}
+	}
+	return "", fmt.Errorf("no free name for synced target %q", orig)
 }
 
 // apply places one target: on its own row (by uid), on a deleted row that

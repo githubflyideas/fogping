@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Behind a reverse proxy without a login, one flag names the proxy's host
@@ -190,5 +192,50 @@ func TestLeaderHidesStoppedFollowerTargets(t *testing.T) {
 	}
 	if uid, ok := s.nodeTargetUID(id, "running"); !ok || uid != "u-run" {
 		t.Errorf("running: %q %v", uid, ok)
+	}
+}
+
+// A parked row whose rename failed and whose old name was taken meanwhile
+// must still end with a legal name: never the NUL park name.
+func TestUnparkNeverStoresTheParkName(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.applyLeaderConfig(leaderConfig{Revision: 1, Targets: []wireTarget{
+		wireT(uidA, "foo", "1.1.1.1"), wireT(uidB, "bar", "8.8.8.8"), wireT(uidD, "baz", "9.9.9.9")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateTarget(tcpTarget("qux")); err != nil { // local C holds qux
+		t.Fatal(err)
+	}
+	// A foo->baz, B bar->foo, D baz->qux (clashes with local qux).
+	if _, err := s.applyLeaderConfig(leaderConfig{Revision: 2, Targets: []wireTarget{
+		wireT(uidA, "baz", "1.1.1.1"), wireT(uidB, "foo", "8.8.8.8"), wireT(uidD, "qux", "9.9.9.9")}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.Query(`SELECT name FROM targets`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var n string
+		rows.Scan(&n)
+		if n == "" || utf8.RuneCountInString(n) > 64 || strings.ContainsFunc(n, unicode.IsControl) {
+			t.Errorf("stored name %q", n)
+		}
+		if seen[n] {
+			t.Errorf("name %q twice", n)
+		}
+		seen[n] = true
+	}
+	rows.Close()
+	// Once the clash is gone, the next sync gives every row the leader's name.
+	if _, err := s.applyLeaderConfig(leaderConfig{Revision: 3, Targets: []wireTarget{
+		wireT(uidA, "baz", "1.1.1.1"), wireT(uidB, "foo", "8.8.8.8"), wireT(uidD, "quux", "9.9.9.9")}}); err != nil {
+		t.Fatal(err)
+	}
+	got := activeByUID(t, s)
+	if got[uidA].Name != "baz" || got[uidB].Name != "foo" || got[uidD].Name != "quux" {
+		t.Errorf("after the clash is gone: %+v", got)
 	}
 }

@@ -17,6 +17,11 @@ file was added are described on the GitHub Releases page.
 - On the leader, a follower's stopped targets are no longer counted in Sites,
   shown on its site dashboard or offered for its charts; their history is
   still kept.
+- A follower never stores the temporary rename marker as a target name: when
+  a chained rename from the leader collides and the old name was taken
+  meanwhile, the target gets a legal stand-in (`name~uidprefix`). A target
+  set aside by a rename conflict now also moves out of the way on the next
+  configuration, so the leader's names settle without another change.
 
 ## 1.8.14 - 2026-12-18
 

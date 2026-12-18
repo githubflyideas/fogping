@@ -537,13 +537,18 @@ func TestApplyLeaderConfigNames(t *testing.T) {
 	// target cannot adopt the row out from under it.
 	_, _, _, wID := originOf(t, s, "w")
 	s.db.Exec(`UPDATE targets SET active=0 WHERE id=?`, wID)
+	// It moves out of the way (its rename is in the same batch), so neither
+	// target is held up.
 	res = apply(wire('8', "w"), wire('7', "w2"))
-	if !strings.Contains(reasons(res)["w"], "another synced") {
+	if len(res.Conflicts) != 0 {
 		t.Fatalf("wanted row: %+v", res)
 	}
 	s.db.QueryRow(`SELECT uid FROM targets WHERE id=?`, wID).Scan(&u)
 	if o, act, _, id := originOf(t, s, "w2"); u != uid('7') || o != originSynced || !act || id != wID {
 		t.Fatalf("w lost its row: uid=%s id=%d/%d", u, id, wID)
+	}
+	if _, act, _, id := originOf(t, s, "w"); !act || id == wID {
+		t.Fatalf("w: active=%v id=%d (the moved row is %d)", act, id, wID)
 	}
 
 	// So does a local row from a copied database: it is the leader's target
