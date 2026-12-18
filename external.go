@@ -259,6 +259,13 @@ func runExternal(ctx context.Context, exe, workdir string, t TargetCfg, packets 
 
 	started := time.Now()
 	runErr := cmd.Run()
+	// The context kill above only fires on a timeout or a stop. A prober that
+	// answers in time can still leave children behind (`sleep 600 &`); they
+	// would run on outside the deadline and the extSlots limit, so the whole
+	// group goes now. ESRCH (nothing left) is the usual answer.
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if ctx.Err() != nil {
 		return zero, ctx.Err() // the target was stopped
 	}
