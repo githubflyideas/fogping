@@ -232,3 +232,60 @@ func TestSeriesPeersOmitsSeriesWhenNoTarget(t *testing.T) {
 		t.Fatalf("expected series omitted when has_target=false, got %v", raw.Peers[0]["series"])
 	}
 }
+
+func TestRetentionPreservesPartialBoundaryHour(t *testing.T) {
+	s := newTestStore(t)
+	tgt, err := s.CreateTarget(tcpTarget("boundary-host"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnsureTarget(tgt); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Hour).Add(35 * time.Minute)
+	boundaryHour := now.AddDate(0, 0, -2).Truncate(time.Hour).Unix()
+	priorHour := boundaryHour - bucketSec
+	if err := s.Append(tgt.Name, Round{T: priorHour + 60, S: 4, R: 4, MS: []float64{10, 11, 12, 13}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append(tgt.Name, Round{T: boundaryHour + 15*60, S: 4, R: 4, MS: []float64{20, 21, 22, 23}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	s.Retention(now, 2, 30)
+	var priorRaw, boundaryRaw int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM rounds WHERE target_id = ? AND t < ?`, tgt.ID, boundaryHour).Scan(&priorRaw)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM rounds WHERE target_id = ? AND t >= ?`, tgt.ID, boundaryHour).Scan(&boundaryRaw)
+	if priorRaw != 0 {
+		t.Fatalf("expected 0 raw rounds in prior hour, got %d", priorRaw)
+	}
+	if boundaryRaw != 1 {
+		t.Fatalf("partial boundary hour raw round was dropped without archiving (got %d, want 1)", boundaryRaw)
+	}
+	var archived int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM rounds_hourly WHERE target_id = ? AND t = ?`, tgt.ID, priorHour).Scan(&archived)
+	if archived != 1 {
+		t.Fatalf("expected prior hour archived in rounds_hourly, got %d", archived)
+	}
+}
+
+func TestRetentionPrunesOrphanedHourlyRows(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now().Truncate(time.Hour)
+	oldT := now.AddDate(0, 0, -40).Unix()
+	if _, err := s.db.Exec(`INSERT INTO rounds_hourly(target_id,t,lo,p50,p90,p99,hi,loss_pct,bursts,n) VALUES(9999,?,1,2,3,4,5,0,0,1)`, oldT); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO node_rounds_hourly(node_id,target_uid,t,bucket) VALUES(8888,'orphan-uid',?,'{"t":1}')`, oldT); err != nil {
+		t.Fatal(err)
+	}
+	s.Retention(now, 2, 30)
+	var localLeft, nodeLeft int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM rounds_hourly WHERE target_id = 9999`).Scan(&localLeft)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM node_rounds_hourly WHERE node_id = 8888`).Scan(&nodeLeft)
+	if localLeft != 0 || nodeLeft != 0 {
+		t.Fatalf("orphaned hourly rows survived retention: local=%d node=%d", localLeft, nodeLeft)
+	}
+}

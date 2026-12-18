@@ -3,6 +3,17 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.12 - 2026-12-18
+
+- Retention now archives and prunes each target's complete hours in
+  one transaction with an hour-aligned cutoff, so a restart at a
+  non-hour time after long downtime no longer drops the partial
+  boundary hour without archiving it. A fuller recomputed bucket
+  replaces a truncated one left by older releases.
+- Hourly rows whose target no longer exists are pruned too.
+- Loss-burst detection compares loss rates, not raw lost counts, so
+  rounds with different packet counts stay comparable.
+
 ## 1.8.11 - 2026-12-18
 
 - Cluster token checks are rate-limited before the token is looked up:
