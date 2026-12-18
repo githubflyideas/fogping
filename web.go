@@ -94,10 +94,6 @@ func newWebServer(cfg *Config, store *Store, run *Runner, users map[string]strin
 	}
 }
 
-func serveWeb(cfg *Config, store *Store, run *Runner, users map[string]string) error {
-	return newWebServer(cfg, store, run, users).ListenAndServe()
-}
-
 // webApp holds what the HTTP handlers share. newMux only wires routes; each
 // area of the API registers its own, so no single function grows past a
 // screenful.
