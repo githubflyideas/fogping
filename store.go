@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -124,7 +125,8 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 	// ro serves read-only multi-statement snapshots. BEGIN on db is IMMEDIATE
 	// (it takes the write lock); here it is DEFERRED, so a snapshot never waits
 	// on a writer, nor a writer on it.
-	ro, err := sql.Open(sqliteDriver(), "file:"+dbPath+"?mode=ro&_busy_timeout=5000&_txlock=deferred")
+	roURI := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro&_busy_timeout=5000&_txlock=deferred"}).String()
+	ro, err := sql.Open(sqliteDriver(), roURI)
 	if err != nil {
 		return nil, err
 	}
@@ -656,23 +658,208 @@ func (r *rollupSched) tick(s *Store, now time.Time) {
 	r.last = now
 }
 
+// rollupUnarchivedLocal rolls up any local raw rounds older than cut whose
+// hourly bucket does not yet exist in rounds_hourly, preventing permanent data
+// loss when a host is down longer than HotDays before Retention runs.
+func (s *Store) rollupUnarchivedLocal(cut int64) error {
+	cut = cut / bucketSec * bucketSec
+	rows, err := s.db.Query(`SELECT DISTINCT target_id FROM rounds WHERE t < ?`, cut)
+	if err != nil {
+		return err
+	}
+	var tids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		tids = append(tids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(tids) == 0 {
+		return nil
+	}
+
+	type agg struct {
+		id, t                int64
+		sent, recv, n, burst int
+		q                    []any
+		jitSum               float64
+		jitN                 int
+		maxLoss              float64
+	}
+	var out []agg
+	var cur agg
+	var vals []float64
+	open := false
+	closeBucket := func() {
+		if !open || cur.n == 0 {
+			open = false
+			return
+		}
+		cur.q = make([]any, len(rollupPcts))
+		if len(vals) > 0 {
+			sort.Float64s(vals)
+			for i, p := range rollupPcts {
+				cur.q[i] = round2(vals[int(float64(len(vals)-1)*p)])
+			}
+		}
+		out = append(out, cur)
+		open = false
+	}
+
+	for _, id := range tids {
+		rRows, err := s.db.Query(`SELECT t, sent, recv, samples, burst FROM rounds WHERE target_id = ? AND t < ? ORDER BY t`, id, cut)
+		if err != nil {
+			return err
+		}
+		for rRows.Next() {
+			var t int64
+			var sent, recv, burst int
+			var blob []byte
+			if err := rRows.Scan(&t, &sent, &recv, &blob, &burst); err != nil {
+				rRows.Close()
+				return err
+			}
+			if sent == 0 {
+				continue
+			}
+			bt := t / bucketSec * bucketSec
+			if !open || cur.id != id || cur.t != bt {
+				closeBucket()
+				cur = agg{id: id, t: bt}
+				vals = vals[:0]
+				open = true
+			}
+			cur.sent += sent
+			cur.recv += recv
+			cur.burst += burst
+			cur.n++
+			if l := 100 * float64(sent-recv) / float64(sent); l > cur.maxLoss {
+				cur.maxLoss = l
+			}
+			ms := unpackSamples(blob)
+			vals = append(vals, ms...)
+			if j, ok := roundJitter(ms); ok {
+				cur.jitSum += j
+				cur.jitN++
+			}
+		}
+		rRows.Close()
+		if err := rRows.Err(); err != nil {
+			return err
+		}
+		closeBucket()
+	}
+	if len(out) == 0 {
+		return nil
+	}
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO rounds_hourly
+	    (target_id,t,lo,p50,p90,p99,hi,p10,p25,p75,p95,loss_pct,bursts,n,jitter,max_loss,sent,jitter_n)
+	    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, a := range out {
+		loss := 0.0
+		if a.sent > 0 {
+			loss = 100 * float64(a.sent-a.recv) / float64(a.sent)
+		}
+		var jit any
+		if a.jitN > 0 {
+			jit = round2(a.jitSum / float64(a.jitN))
+		}
+		args := append([]any{a.id, a.t}, a.q...)
+		args = append(args, loss, a.burst, a.n, jit, round2(a.maxLoss), a.sent, a.jitN)
+		if _, err := stmt.Exec(args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // Retention deletes raw rounds past rawDays and hourly buckets past keepDays.
+// Deletes are scoped by primary-key leading columns so SQLite uses B-tree range
+// scans on WITHOUT ROWID tables instead of full table scans.
 func (s *Store) Retention(now time.Time, rawDays, keepDays int) {
 	if rawDays > 0 {
 		cut := now.AddDate(0, 0, -rawDays).Unix()
-		if res, err := s.db.Exec(`DELETE FROM rounds WHERE t < ?`, cut); err != nil {
-			log.Printf("retention: raw rounds: %v", err)
-		} else if n, _ := res.RowsAffected(); n > 0 {
-			log.Printf("retention: dropped %d raw rounds older than %dd", n, rawDays)
+		if err := s.rollupUnarchivedLocal(cut); err != nil {
+			log.Printf("retention: archiving old local rounds: %v", err)
+		} else {
+			var dropped int64
+			var tids []int64
+			if rows, err := s.db.Query(`SELECT id FROM targets ORDER BY id`); err == nil {
+				for rows.Next() {
+					var id int64
+					if rows.Scan(&id) == nil {
+						tids = append(tids, id)
+					}
+				}
+				rows.Close()
+			}
+			for _, id := range tids {
+				res, err := s.db.Exec(`DELETE FROM rounds WHERE target_id = ? AND t < ?`, id, cut)
+				if err != nil {
+					log.Printf("retention: raw rounds target %d: %v", id, err)
+					continue
+				}
+				if n, _ := res.RowsAffected(); n > 0 {
+					dropped += n
+				}
+			}
+			if dropped > 0 {
+				log.Printf("retention: dropped %d raw rounds older than %dd", dropped, rawDays)
+			}
 		}
 		s.retainNodeRounds(cut)
 	}
 	if keepDays > 0 {
-		if _, err := s.db.Exec(`DELETE FROM rounds_hourly WHERE t < ?`, now.AddDate(0, 0, -keepDays).Unix()); err != nil {
-			log.Printf("retention: hourly rounds: %v", err)
+		keepCut := now.AddDate(0, 0, -keepDays).Unix()
+		var tids []int64
+		if rows, err := s.db.Query(`SELECT id FROM targets ORDER BY id`); err == nil {
+			for rows.Next() {
+				var id int64
+				if rows.Scan(&id) == nil {
+					tids = append(tids, id)
+				}
+			}
+			rows.Close()
 		}
-		if _, err := s.db.Exec(`DELETE FROM node_rounds_hourly WHERE t < ?`, now.AddDate(0, 0, -keepDays).Unix()); err != nil {
-			log.Printf("retention: follower hourly rounds: %v", err)
+		for _, id := range tids {
+			if _, err := s.db.Exec(`DELETE FROM rounds_hourly WHERE target_id = ? AND t < ?`, id, keepCut); err != nil {
+				log.Printf("retention: hourly rounds target %d: %v", id, err)
+			}
+		}
+		type nk struct {
+			nodeID int64
+			uid    string
+		}
+		var nks []nk
+		if rows, err := s.db.Query(`SELECT node_id, uid FROM node_targets`); err == nil {
+			for rows.Next() {
+				var k nk
+				if rows.Scan(&k.nodeID, &k.uid) == nil {
+					nks = append(nks, k)
+				}
+			}
+			rows.Close()
+		}
+		for _, k := range nks {
+			if _, err := s.db.Exec(`DELETE FROM node_rounds_hourly WHERE node_id = ? AND target_uid = ? AND t < ?`, k.nodeID, k.uid, keepCut); err != nil {
+				log.Printf("retention: follower hourly rounds node %d: %v", k.nodeID, err)
+			}
 		}
 	}
 	s.reclaim()

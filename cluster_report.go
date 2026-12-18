@@ -53,15 +53,41 @@ type reportTarget struct {
 	Origin      string `json:"origin"`
 }
 
+var errNodeRevoked = errors.New("node has been revoked")
+
+// sampleList is a JSON array of RTT samples that refuses null entries
+// (plain []float64 silently decodes JSON null as 0.0 ms).
+type sampleList []float64
+
+func (s *sampleList) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		*s = nil
+		return nil
+	}
+	var raw []*float64
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	out := make([]float64, len(raw))
+	for i, v := range raw {
+		if v == nil {
+			return fmt.Errorf("sample %d is null", i)
+		}
+		out[i] = *v
+	}
+	*s = out
+	return nil
+}
+
 type reportRound struct {
-	UID string    `json:"uid"`
-	T   int64     `json:"t"`
-	S   int       `json:"s"`
-	R   int       `json:"r"`
-	MS  []float64 `json:"ms,omitempty"`
-	B   bool      `json:"b,omitempty"`
-	Z   float64   `json:"z,omitempty"`
-	E   string    `json:"e,omitempty"`
+	UID string     `json:"uid"`
+	T   int64      `json:"t"`
+	S   int        `json:"s"`
+	R   int        `json:"r"`
+	MS  sampleList `json:"ms,omitempty"`
+	B   bool       `json:"b,omitempty"`
+	Z   float64    `json:"z,omitempty"`
+	E   string     `json:"e,omitempty"`
 }
 
 type reportPayload struct {
@@ -95,13 +121,13 @@ type siteInfo struct {
 }
 
 type peerSeries struct {
-	ID           int64  `json:"id"`
-	Name         string `json:"name"`
-	Self         bool   `json:"self"`
-	Status       string `json:"status"`
-	LastReportAt int64  `json:"last_report_at"`
-	HasTarget    bool   `json:"has_target"`
-	Series       Series `json:"series"`
+	ID           int64   `json:"id"`
+	Name         string  `json:"name"`
+	Self         bool    `json:"self"`
+	Status       string  `json:"status"`
+	LastReportAt int64   `json:"last_report_at"`
+	HasTarget    bool    `json:"has_target"`
+	Series       *Series `json:"series,omitempty"`
 }
 
 type peerSeriesResp struct {
@@ -193,10 +219,11 @@ func (c *Cluster) reportOnceContext(ctx context.Context, store *Store) (int, err
 		return 0, fmt.Errorf("leader: %s", apiErrorText(resp.StatusCode, body))
 	}
 	var ack struct {
+		OK       bool `json:"ok"`
 		Accepted *int `json:"accepted"`
 		Dropped  int  `json:"dropped"`
 	}
-	if err := json.Unmarshal(body, &ack); err != nil || ack.Accepted == nil {
+	if err := json.Unmarshal(body, &ack); err != nil || !ack.OK || ack.Accepted == nil {
 		// Something answered 200 that is not the leader's acknowledgement:
 		// keep the rounds and send them again.
 		return 0, errors.New("the leader's answer to the report was not understood; the rounds will be sent again")
@@ -409,6 +436,11 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 		return 0, 0, err
 	}
 	defer tx.Rollback()
+
+	var revoked int
+	if err := tx.QueryRow(`SELECT revoked FROM cluster_nodes WHERE id = ?`, nodeID).Scan(&revoked); err != nil || revoked != 0 {
+		return 0, 0, errNodeRevoked
+	}
 
 	tStmt, err := tx.Prepare(`
 		INSERT INTO node_targets(node_id, uid, name, type, host, port, interval_sec, pace, grp, origin, last_t)
@@ -800,19 +832,32 @@ func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	node, ok := a.store.nodeByToken(tok)
-	if !isBearer || !ok {
-		key := loginClientKey(r)
-		if wait, allowed := a.reportThrottle.begin(key); !allowed {
-			w.Header().Set("Retry-After", retryAfter(wait))
-			jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
-			return
+	key := loginClientKey(r)
+	if wait, allowed := a.reportThrottle.begin(key); !allowed {
+		w.Header().Set("Retry-After", retryAfter(wait))
+		jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
+		return
+	}
+	settled := false
+	defer func() {
+		if !settled {
+			a.reportThrottle.release(key)
 		}
+	}()
+	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var node clusterNode
+	ok := false
+	if isBearer && tok != "" {
+		node, ok = a.store.nodeByToken(tok)
+	}
+	if !ok {
+		settled = true
 		a.reportThrottle.fail(key)
 		jsonErr(w, http.StatusUnauthorized, "node token is not valid (revoked, or never issued here)")
 		return
 	}
+	settled = true
+	a.reportThrottle.success(key)
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
 		jsonErr(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return
@@ -844,6 +889,10 @@ func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	accepted, dropped, err := a.store.applyReport(node.ID, p, time.Now())
 	if err != nil {
+		if errors.Is(err, errNodeRevoked) {
+			jsonErr(w, http.StatusUnauthorized, "node token is not valid (revoked, or never issued here)")
+			return
+		}
 		log.Printf("cluster: apply report from node %d: %v", node.ID, err)
 		internalErr(w, err)
 		return
@@ -916,12 +965,14 @@ func (a *webApp) handleSeriesPeers(w http.ResponseWriter, r *http.Request) {
 		if s.Self {
 			if name, ok := a.store.localTargetNameByUID(uid); ok {
 				ps.HasTarget = true
-				ps.Series = a.store.ReadRange(r.Context(), name, from, to)
+				ser := a.store.ReadRange(r.Context(), name, from, to)
+				ps.Series = &ser
 			}
 		} else {
 			if _, ok := a.store.nodeTargetUID(s.ID, uid); ok {
 				ps.HasTarget = true
-				ps.Series = a.store.ReadNodeRange(r.Context(), s.ID, uid, from, to)
+				ser := a.store.ReadNodeRange(r.Context(), s.ID, uid, from, to)
+				ps.Series = &ser
 			}
 		}
 		resp.Peers = append(resp.Peers, ps)
@@ -1046,7 +1097,11 @@ func (s *Store) readNodeHourly(ctx context.Context, nodeID int64, uid string, fr
 	for rows.Next() {
 		var js string
 		var b Bucket
-		if err := rows.Scan(&js); err != nil || json.Unmarshal([]byte(js), &b) != nil {
+		if err := rows.Scan(&js); err != nil {
+			log.Printf("read node hourly bucket: %v", err)
+			continue
+		}
+		if err := json.Unmarshal([]byte(js), &b); err != nil {
 			log.Printf("read node hourly bucket: %v", err)
 			continue
 		}

@@ -443,7 +443,7 @@ func setupCluster(dir string, leader bool, join, nodeName, code string) (*Cluste
 		if nodeName == "" {
 			nodeName, _ = os.Hostname()
 		}
-		if err := os.MkdirAll(dir, 0o755); err != nil {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return nil, err
 		}
 		c := newFollower(clusterFile{})

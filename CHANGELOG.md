@@ -3,6 +3,28 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.11 - 2026-12-18
+
+- Cluster token checks are rate-limited before the token is looked up:
+  an address locked out by bad tokens gets `429` even with a valid
+  token, on both the config and report endpoints.
+- A report from a node that has been revoked is refused inside the
+  write transaction, so it can no longer leave data behind; revoking a
+  node now removes its data in the same transaction.
+- A follower only marks rounds as reported when the leader's answer
+  says `ok: true`; a report round with a `null` RTT sample is rejected
+  instead of being read as 0 ms.
+- Retention archives local rounds that were never rolled up (for
+  example after the host was down longer than the raw window) before
+  deleting them, instead of losing that history.
+- Switching sites clears the previous site's summary at once; the
+  cluster page no longer keeps the "left" note after joining again.
+- `/api/series/peers` omits `series` for a peer without the target;
+  the OpenAPI document and API notes match.
+- Shutdown waits for both the background loops and the probe runner.
+- The cluster data directory is created `0700`; read-only database
+  paths with special characters open correctly.
+
 ## 1.8.10 - 2026-12-18
 
 - Fixed a crash when the web UI stopped leading while leader-only

@@ -194,15 +194,24 @@ func (s *Store) clusterNodes() ([]clusterNode, error) {
 }
 
 func (s *Store) revokeNode(id int64) error {
-	res, err := s.db.Exec(`UPDATE cluster_nodes SET revoked = 1 WHERE id = ? AND revoked = 0`, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE cluster_nodes SET revoked = 1 WHERE id = ? AND revoked = 0`, id)
 	if err != nil {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return errNotFound
 	}
-	s.deleteNodeData(id)
-	return nil
+	for _, q := range []string{`DELETE FROM node_rounds WHERE node_id = ?`, `DELETE FROM node_rounds_hourly WHERE node_id = ?`, `DELETE FROM node_targets WHERE node_id = ?`} {
+		if _, err := tx.Exec(q, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // wireTarget is one target in the configuration a leader hands out.
@@ -347,21 +356,34 @@ func (a *webApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.leaderOnly(w); !ok {
 		return
 	}
-	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	node, ok := a.store.nodeByToken(tok)
-	if !isBearer || !ok {
-		key := loginClientKey(r)
-		if wait, allowed := a.configThrottle.begin(key); !allowed {
-			w.Header().Set("Retry-After", retryAfter(wait))
-			jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
-			return
+	key := loginClientKey(r)
+	if wait, allowed := a.configThrottle.begin(key); !allowed {
+		w.Header().Set("Retry-After", retryAfter(wait))
+		jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
+		return
+	}
+	settled := false
+	defer func() {
+		if !settled {
+			a.configThrottle.release(key)
 		}
+	}()
+	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	var node clusterNode
+	ok := false
+	if isBearer && tok != "" {
+		node, ok = a.store.nodeByToken(tok)
+	}
+	if !ok {
+		settled = true
 		if lock := a.configThrottle.fail(key); lock > 0 {
 			log.Printf("cluster: bad node token from %s; address locked for %v", r.RemoteAddr, lock)
 		}
 		jsonErr(w, http.StatusUnauthorized, "node token is not valid (revoked, or never issued here)")
 		return
 	}
+	settled = true
+	a.configThrottle.success(key)
 	applied, _ := strconv.ParseInt(r.Header.Get(hdrAppliedRevision), 10, 64)
 	ver := r.Header.Get(hdrVersion)
 	if len(ver) > 40 {

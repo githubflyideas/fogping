@@ -1969,6 +1969,7 @@ function renderCluster() {
   const dl = $('clInfo'); dl.replaceChildren();
   const kv = (k, v, cls) => dl.append(el('dt', '', k), el('dd', cls || '', v));
   const role = cluster.role || 'standalone', leader = role === 'leader';
+  if (role !== 'standalone') $('clLeftNote').hidden = true;
   kv(T('clRole'), T({ standalone: 'rStandalone', leader: 'rLeader', follower: 'rFollower' }[role] || 'rStandalone'));
   let hint = T('clHintStandalone');
   if (leader) {
@@ -2118,12 +2119,16 @@ function toggleSites(open) {
 }
 function setSite(id) {
   currentSite = Number(id) || 0;
+  summary = { targets: [], counts: {} };
+  summaryAt = 0;
+  summarySite = currentSite;
   queue.length = 0; // pending series loads belong to the previous site
   sitesOpen = true;
   for (const p of panels.values()) { io.unobserve(p.wrap); p.wrap.remove(); }
   panels.clear();
   if (openP) closePop(openP);
   if (route !== 'dash') location.hash = '#/';
+  renderDash();
   refresh(false);
 }
 function renderSites() {
@@ -2196,7 +2201,7 @@ async function refresh(withTargets) {
     if (seq !== refreshSeq || site !== currentSite) return;
     summaryOK = false;
     // Never show one site's numbers under another's name.
-    if (summarySite !== site) { summary = { targets: [], counts: {} }; summarySite = site; }
+    if (summarySite !== site) { summary = { targets: [], counts: {} }; summaryAt = 0; summarySite = site; }
   }
   applyRegistration();
   renderAll();

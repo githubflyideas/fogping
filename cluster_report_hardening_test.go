@@ -201,8 +201,9 @@ func TestReportHeartbeatAndDeletionEndToEnd(t *testing.T) {
 	}
 }
 
-// Bad report tokens lock only the report throttle: config polling and a
-// valid report path stay usable from the same address.
+// Bad report tokens lock only the report throttle: config polling stays usable
+// from the same address, while the locked address cannot bypass the report
+// lockout even with a valid token.
 func TestReportThrottleIsolated(t *testing.T) {
 	h := newClusterHarness(t)
 	f, err := h.join(t, "node-a", h.code(t, ""))
@@ -219,6 +220,11 @@ func TestReportThrottleIsolated(t *testing.T) {
 		}
 		r.Body.Close()
 		return r.StatusCode
+	}
+	// Before lockout, an invalid (but authenticated) report returns 400.
+	body := fmt.Sprintf(`{"protocol":%d,"targets":[],"targets_complete":true,"rounds":[{"uid":"x","t":1,"s":-1,"r":0}]}`, clusterProtocol)
+	if got := post("/api/cluster/report", f.Token, body); got != http.StatusBadRequest {
+		t.Fatalf("invalid report: %d, want 400", got)
 	}
 	locked := false
 	for i := 0; i < loginFreeFails+3; i++ {
@@ -240,11 +246,10 @@ func TestReportThrottleIsolated(t *testing.T) {
 	if r.StatusCode != 200 {
 		t.Fatalf("config after report lockout: %d, want 200", r.StatusCode)
 	}
-	// An invalid (but authenticated) report is a 400, and a valid heartbeat
-	// from a fresh address space still works on the same leader.
-	body := fmt.Sprintf(`{"protocol":%d,"targets":[],"targets_complete":true,"rounds":[{"uid":"x","t":1,"s":-1,"r":0}]}`, clusterProtocol)
-	if got := post("/api/cluster/report", f.Token, body); got != http.StatusBadRequest {
-		t.Fatalf("invalid report: %d, want 400", got)
+	// Once locked, even a valid token from the same address receives 429
+	// before any SQLite lookup or payload validation.
+	if got := post("/api/cluster/report", f.Token, body); got != http.StatusTooManyRequests {
+		t.Fatalf("report after lockout: %d, want 429", got)
 	}
 }
 
