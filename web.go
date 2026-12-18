@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"mime"
 	"net"
@@ -152,9 +153,9 @@ func (a *webApp) authed(r *http.Request) bool {
 
 func (a *webApp) guard(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if len(a.users) == 0 && !literalHost(r.Host) {
+		if len(a.users) == 0 && !a.hostOK(r.Host) {
 			// No login: a DNS-rebinding page must not read either.
-			jsonErr(w, http.StatusForbidden, "without a login, access is accepted only at localhost or an IP address; set a login to use a host name")
+			jsonErr(w, http.StatusForbidden, hostRefusal(r.Host))
 			return
 		}
 		if !a.authed(r) {
@@ -370,8 +371,8 @@ func (a *webApp) write(h func(w http.ResponseWriter, r *http.Request, id int64))
 			jsonErr(w, http.StatusForbidden, "cross-origin request refused")
 			return
 		}
-		if len(a.users) == 0 && !literalHost(r.Host) {
-			jsonErr(w, http.StatusForbidden, "without a login, changes are accepted only at localhost or an IP address; set a login to edit through a host name")
+		if len(a.users) == 0 && !a.hostOK(r.Host) {
+			jsonErr(w, http.StatusForbidden, hostRefusal(r.Host))
 			return
 		}
 		id, ok := pathID(w, r)
@@ -596,6 +597,87 @@ func literalHost(hostport string) bool {
 	}
 	_, err := netip.ParseAddr(h)
 	return err == nil
+}
+
+// maxAllowHosts bounds --allow-host: a handful of names is the use, a long
+// list is a mistake.
+const maxAllowHosts = 32
+
+// parseAllowHosts reads --allow-host: comma-separated host names, no ports, no
+// wildcards. Each is stored lower-case without a trailing dot.
+func parseAllowHosts(list string) ([]string, error) {
+	var out []string
+	for _, f := range strings.Split(list, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		h := normalHostName(f)
+		if h == "" {
+			return nil, fmt.Errorf("--allow-host: %q is not a host name (give names like fogping.example.com, without a port, scheme or wildcard)", f)
+		}
+		out = append(out, h)
+	}
+	if len(out) > maxAllowHosts {
+		return nil, fmt.Errorf("--allow-host: %d names, at most %d", len(out), maxAllowHosts)
+	}
+	return out, nil
+}
+
+// normalHostName returns s lower-cased without a trailing dot when it is a
+// plain DNS name (letters, digits, hyphens; labels of 1-63, 253 in all), else "".
+func normalHostName(s string) string {
+	s = strings.TrimSuffix(strings.ToLower(s), ".")
+	if s == "" || len(s) > 253 {
+		return ""
+	}
+	for _, l := range strings.Split(s, ".") {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return ""
+		}
+		for i := 0; i < len(l); i++ {
+			c := l[i]
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return ""
+			}
+		}
+	}
+	return s
+}
+
+// hostName is the name part of a Host header, normalised, or "" when it is
+// not a plain name.
+func hostName(hostport string) string {
+	h := hostport
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		h = host
+	}
+	return normalHostName(h)
+}
+
+// hostOK is literalHost widened by --allow-host. A rebinding page sends its own
+// domain, which is never one the operator named, so this stays closed to it.
+func (a *webApp) hostOK(hostport string) bool {
+	if literalHost(hostport) {
+		return true
+	}
+	if h := hostName(hostport); h != "" {
+		for _, ok := range a.cfg.AllowHosts {
+			if h == ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hostRefusal says why a host name was refused and what one line fixes it.
+func hostRefusal(hostport string) string {
+	fix := "start fogping with --allow-host=NAME (the name in your browser's address bar) or set a login"
+	if h := hostName(hostport); h != "" {
+		fix = "if this is your own address, start fogping with --allow-host=" + h + " or set a login"
+	}
+	return "without a login, fogping answers only at localhost, an IP address or a name given with --allow-host (protection against DNS rebinding); " + fix
 }
 
 // viaTLS reports whether the browser reached us over HTTPS: directly, or

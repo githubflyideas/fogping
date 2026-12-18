@@ -204,9 +204,12 @@ Listen on `127.0.0.1:8518` only, when a reverse proxy in front handles access
 (see [reverse proxy](#behind-a-reverse-proxy)):
 
 ```bash
-./fogping --localhost
-./fogping --localhost --edit
+./fogping --localhost --allow-host=fogping.example.com
+./fogping --localhost --allow-host=fogping.example.com --edit
 ```
+
+`--allow-host` names the address the proxy serves; it is needed only without a
+login.
 
 Print the version:
 
@@ -219,7 +222,7 @@ that contain shell characters: `passwd='p@ss;word'`.
 
 Anything on the command line — including the password — is visible to other
 local users (`ps`, `systemctl show`). If that matters on your host, use
-`--localhost` and let the reverse proxy handle authentication.
+`--localhost` and `--allow-host` behind a proxy that handles authentication.
 
 ## Managing targets
 
@@ -357,8 +360,19 @@ If you are not using a reverse proxy, open the port:
 
 ## Behind a reverse proxy
 
-Run fogping with `--localhost` and let the proxy provide TLS (and, if you like,
-authentication instead of fogping's own login).
+Run fogping with `--localhost` and let the proxy provide TLS. Tell fogping the
+name the proxy serves with `--allow-host`:
+
+```sh
+./fogping --localhost --allow-host=fogping.example.com     # or FOGPING_ALLOW_HOST=...
+```
+
+Without a login, fogping answers only at `localhost`, an IP address or a name given
+with `--allow-host` (comma-separated, no port). That stops DNS rebinding: a web page
+on someone else's domain that points its name at your fogping is refused, because
+its name is not on your list. If you forget the flag, the page shows the exact line
+to add. With a login (`user=`/`passwd=`) every name works and `--allow-host` is not
+needed; a login on the proxy alone does not replace it.
 
 Caddy:
 
@@ -483,6 +497,7 @@ so it comes back. The old daily table is dropped (hourly data covers the same sp
 | PING targets at 100% loss, log shows `cannot open an ICMP socket` | ICMP permission missing — see [Allow ICMP](#allow-icmp-ping-without-root). |
 | `--edit needs a login or --localhost` | By design: add a login, or bind to localhost behind a proxy. |
 | Saving a target says `read-only: restart fogping with --edit` | fogping was started without `--edit`. |
+| A red bar says `without a login, fogping answers only at localhost, an IP address or a name given with --allow-host` | You opened fogping by a host name and it has no login. Start it with the `--allow-host=` line the bar shows, or set a login. See [reverse proxy](#behind-a-reverse-proxy). |
 | Saving a target says `cross-origin request refused` | Your proxy does not forward `Host` — see [reverse proxy](#behind-a-reverse-proxy). |
 | `bind: address already in use` | Another fogping is already running (e.g. the service, while you start `--edit` by hand). |
 | Everyone was logged out | fogping restarted; sessions are kept in memory. |

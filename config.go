@@ -20,6 +20,7 @@ type Config struct {
 	RetentionDays int             // downsampled data kept this long
 	Editable      bool            // --edit: web UI may create/update/delete targets
 	StatsToken    string          // non-empty turns on GET /api/stats (stats.go)
+	AllowHosts    []string        // --allow-host: names accepted without a login (web.go hostOK)
 	Cluster       *Cluster        // nil: standalone; otherwise leader or follower (cluster.go)
 	Reg           *Registration   // the installed registration key, if any (license.go)
 	Stop          <-chan struct{} // closed at shutdown; ends loops started at run time

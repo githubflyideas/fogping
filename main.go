@@ -34,6 +34,7 @@ func main() {
 	zabbix := flag.Bool("zabbix", false, "serve a read-only GET /api/stats for the Zabbix template (needs FOGPING_ZABBIX_TOKEN)")
 	probes := flag.Bool("probes", false, "load external probers from ./probes (see docs/PROBE-PROTOCOL.md)")
 	trusted := flag.String("trusted-proxy", "", "reverse proxies (addresses or CIDR ranges, comma-separated) whose X-Forwarded-For is believed for login limits (also FOGPING_TRUSTED_PROXY)")
+	allowHost := flag.String("allow-host", "", "host names (comma-separated) answered without a login, e.g. the name a reverse proxy serves (also FOGPING_ALLOW_HOST)")
 	public := flag.Bool("public-only", false, "probe public addresses only; refuse private, loopback, link-local (also FOGPING_PUBLIC_ONLY=1)")
 	check := flag.Bool("check", false, "check the configuration and this machine, report, and exit without starting")
 	genTokenPath := flag.String("gen-token", "", "write a new random Zabbix token to this file (owner-only) and exit")
@@ -96,6 +97,14 @@ func main() {
 	} else if len(ps) > 0 {
 		trustedProxies.Store(&ps)
 	}
+	ah := *allowHost
+	if ah == "" {
+		ah = os.Getenv("FOGPING_ALLOW_HOST")
+	}
+	allowHosts, err := parseAllowHosts(ah)
+	if err != nil {
+		problems = append(problems, err)
+	}
 	if *check {
 		os.Exit(runCheck(os.Stdout, st, problems))
 	}
@@ -107,6 +116,10 @@ func main() {
 		log.Fatalf("fogping did not start: %d problem(s) above. './fogping --check' reports on the whole setup without starting.", len(problems))
 	}
 	cfg, users := st.cfg, st.users
+	cfg.AllowHosts = allowHosts
+	if len(allowHosts) > 0 && len(users) == 0 {
+		log.Printf("no login: answering at %s besides localhost and IP addresses (--allow-host)", strings.Join(allowHosts, ", "))
+	}
 	// The variables have done their job; do not hand them to anything this
 	// process might start.
 	os.Unsetenv("FOGPING_PASSWD")

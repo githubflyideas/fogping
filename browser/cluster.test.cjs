@@ -114,8 +114,21 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).getByRole('button', {name: 'Revoke'}).click();
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).locator('.tag', {hasText: 'revoked'}).waitFor();
     assert.match(await l.locator('#clInfo').textContent(), /1 \/ 3/);
-
     assert.deepEqual(errors, []);
+
+    // Opened by a host name without a login (no --allow-host): the page says
+    // why it is refused and what to add, not "connection lost".
+    const named = await chromium.launch({args: ['--host-resolver-rules=MAP fogping.test 127.0.0.1']});
+    try {
+      const n = await named.newPage();
+      await n.addInitScript(() => localStorage.setItem('fp_lang', 'en'));
+      await n.goto(leader.replace('127.0.0.1', 'fogping.test') + '/');
+      await n.locator('#refused').waitFor();
+      assert.match(await n.locator('#refused').textContent(), /--allow-host=fogping\.test/);
+      assert.equal(await n.locator('#runText').textContent(), 'Access refused');
+    } finally {
+      await named.close();
+    }
   } finally {
     await browser.close();
     process.kill(-child.pid, 'SIGTERM');

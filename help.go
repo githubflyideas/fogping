@@ -86,6 +86,9 @@ FLAGS
   --trusted-proxy=LIST  reverse proxies (addresses or CIDRs, comma-separated) whose
                   X-Forwarded-For is used to tell clients apart for login limits
                   (also FOGPING_TRUSTED_PROXY)
+  --allow-host=LIST  host names (comma-separated) answered without a login, such
+                  as the name your reverse proxy serves; without a login, other
+                  names are refused (DNS-rebinding guard). Also FOGPING_ALLOW_HOST
   --leader        be a cluster leader: followers pull this host's targets
   --join=URL      follow the cluster leader at URL; the join code is read from
                   FOGPING_JOIN_CODE. Once joined, plain ./fogping follows it

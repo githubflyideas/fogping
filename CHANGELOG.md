@@ -3,6 +3,13 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Behind a reverse proxy without a login, `--allow-host=fogping.example.com`
+  (or `FOGPING_ALLOW_HOST`) is all it takes to open fogping by its name; other
+  names stay refused against DNS rebinding. When a name is refused, the page now
+  shows why and the exact line to add, instead of "Connection lost".
+
 ## 1.8.14 - 2026-12-18
 
 - A target stopped on a follower no longer loses its history on the

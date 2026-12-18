@@ -106,6 +106,7 @@
   .run i { width:8px; height:8px; border-radius:4px; background:var(--ok); }
   .run.bad { color:var(--crit-text); }
   .run.bad i { background:var(--crit-text); }
+  .refused { margin:0; padding:10px 16px; background:var(--crit-bg); color:var(--crit-text); font-size:13px; overflow-wrap:anywhere; }
 
   /* Shell: nav + main */
   .shell { display:flex; min-height:calc(100vh - var(--topbar-height)); }
@@ -310,6 +311,7 @@
   <span class="run" id="run" role="status"><i aria-hidden="true"></i><span id="runText"></span></span>
   <button class="field" id="logout" type="button" data-i18n="logout" hidden>Log out</button>
 </header>
+<p class="refused" id="refused" role="alert" hidden></p>
 
 <div class="shell">
   <nav class="side" aria-label="Main">
@@ -579,7 +581,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const DICT = {
   zh: {
     skip: '跳到内容', search: '搜索', searchPh: '搜索目标、地址、分组', language: '界面语言',
-    run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navSites: '站点', navAnom: '异常', navSettings: '设置', logout: '退出登录',
+    run: '探测运行中', runBad: '连接中断', runRefused: '访问被拒绝', navDash: '仪表盘', navTargets: '目标', navSites: '站点', navAnom: '异常', navSettings: '设置', logout: '退出登录',
     sitesSum: '共 {0} 个站点', colSite: '站点', colRole: '角色', colVer: '版本', colLastReport: '最后上报', roleLeader: '主节点', roleFollower: '从节点', roleNone: '单机',
     siteSelf: '本机', site_online: '在线', site_delayed: '延迟', site_offline: '离线',
     otherNodes: '其他节点的该项数据', peersLoading: '正在加载其他站点数据…', peersNone: '当前没有其他站点',
@@ -648,7 +650,7 @@ const DICT = {
   },
   ja: {
     skip: '本文へ移動', search: '検索', searchPh: 'ターゲット・アドレス・グループを検索', language: '表示言語',
-    run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navSites: 'サイト', navAnom: '異常', navSettings: '設定', logout: 'ログアウト',
+    run: '計測中', runBad: '接続が切れています', runRefused: 'アクセスが拒否されました', navDash: 'ダッシュボード', navTargets: 'ターゲット', navSites: 'サイト', navAnom: '異常', navSettings: '設定', logout: 'ログアウト',
     sitesSum: '{0} サイト', colSite: 'サイト', colRole: '役割', colVer: 'バージョン', colLastReport: '最終報告', roleLeader: 'リーダー', roleFollower: 'フォロワー', roleNone: '単体',
     siteSelf: 'このホスト', site_online: 'オンライン', site_delayed: '遅延', site_offline: 'オフライン',
     otherNodes: '他ノードのデータ', peersLoading: '他サイトのデータを読み込み中…', peersNone: '他のサイトはありません',
@@ -717,7 +719,7 @@ const DICT = {
   },
   en: {
     skip: 'Skip to content', search: 'Search', searchPh: 'Search targets, addresses, groups', language: 'Language',
-    run: 'Probing', runBad: 'Connection lost', navDash: 'Dashboard', navTargets: 'Targets', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Settings', logout: 'Log out',
+    run: 'Probing', runBad: 'Connection lost', runRefused: 'Access refused', navDash: 'Dashboard', navTargets: 'Targets', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Settings', logout: 'Log out',
     sitesSum: '{0} site(s)', colSite: 'Site', colRole: 'Role', colVer: 'Version', colLastReport: 'Last report', roleLeader: 'Leader', roleFollower: 'Follower', roleNone: 'Standalone',
     siteSelf: 'This host', site_online: 'Online', site_delayed: 'Delayed', site_offline: 'Offline',
     otherNodes: 'Other nodes', peersLoading: 'Loading other sites…', peersNone: 'No other sites available',
@@ -786,7 +788,7 @@ const DICT = {
   },
   es: {
     skip: 'Saltar al contenido', search: 'Buscar', searchPh: 'Buscar objetivos, direcciones, grupos', language: 'Idioma',
-    run: 'Sondeando', runBad: 'Conexión perdida', navDash: 'Panel', navTargets: 'Objetivos', navSites: 'Sitios', navAnom: 'Anomalías', navSettings: 'Ajustes', logout: 'Cerrar sesión',
+    run: 'Sondeando', runBad: 'Conexión perdida', runRefused: 'Acceso rechazado', navDash: 'Panel', navTargets: 'Objetivos', navSites: 'Sitios', navAnom: 'Anomalías', navSettings: 'Ajustes', logout: 'Cerrar sesión',
     sitesSum: '{0} sitio(s)', colSite: 'Sitio', colRole: 'Rol', colVer: 'Versión', colLastReport: 'Último informe', roleLeader: 'Líder', roleFollower: 'Seguidor', roleNone: 'Independiente',
     siteSelf: 'Este equipo', site_online: 'En línea', site_delayed: 'Retrasado', site_offline: 'Sin conexión',
     otherNodes: 'Otros nodos', peersLoading: 'Cargando otros sitios…', peersNone: 'No hay otros sitios disponibles',
@@ -855,7 +857,7 @@ const DICT = {
   },
   ar: {
     skip: 'تخطَّ إلى المحتوى', search: 'بحث', searchPh: 'ابحث عن أهداف أو عناوين أو مجموعات', language: 'اللغة',
-    run: 'جارٍ القياس', runBad: 'انقطع الاتصال', navDash: 'لوحة المعلومات', navTargets: 'الأهداف', navSites: 'المواقع', navAnom: 'الحالات الشاذة', navSettings: 'الإعدادات', logout: 'تسجيل الخروج',
+    run: 'جارٍ القياس', runBad: 'انقطع الاتصال', runRefused: 'تم رفض الوصول', navDash: 'لوحة المعلومات', navTargets: 'الأهداف', navSites: 'المواقع', navAnom: 'الحالات الشاذة', navSettings: 'الإعدادات', logout: 'تسجيل الخروج',
     sitesSum: '{0} موقع', colSite: 'الموقع', colRole: 'الدور', colVer: 'الإصدار', colLastReport: 'آخر تقرير', roleLeader: 'القائد', roleFollower: 'تابع', roleNone: 'مستقل',
     siteSelf: 'هذا المضيف', site_online: 'متصل', site_delayed: 'متأخر', site_offline: 'غير متصل',
     otherNodes: 'عقد أخرى', peersLoading: 'جارٍ تحميل المواقع الأخرى…', peersNone: 'لا توجد مواقع أخرى',
@@ -924,7 +926,7 @@ const DICT = {
   },
   fr: {
     skip: 'Aller au contenu', search: 'Rechercher', searchPh: 'Cibles, adresses, groupes', language: 'Langue',
-    run: 'Mesure en cours', runBad: 'Connexion perdue', navDash: 'Tableau de bord', navTargets: 'Cibles', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Réglages', logout: 'Se déconnecter',
+    run: 'Mesure en cours', runBad: 'Connexion perdue', runRefused: 'Accès refusé', navDash: 'Tableau de bord', navTargets: 'Cibles', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Réglages', logout: 'Se déconnecter',
     sitesSum: '{0} site(s)', colSite: 'Site', colRole: 'Rôle', colVer: 'Version', colLastReport: 'Dernier rapport', roleLeader: 'Leader', roleFollower: 'Suiveur', roleNone: 'Autonome',
     siteSelf: 'Cet hôte', site_online: 'En ligne', site_delayed: 'En retard', site_offline: 'Hors ligne',
     otherNodes: 'Autres nœuds', peersLoading: 'Chargement des autres sites…', peersNone: 'Aucun autre site',
@@ -993,7 +995,7 @@ const DICT = {
   },
   ru: {
     skip: 'К содержанию', search: 'Поиск', searchPh: 'Поиск целей, адресов, групп', language: 'Язык',
-    run: 'Проверка идёт', runBad: 'Связь потеряна', navDash: 'Обзор', navTargets: 'Цели', navSites: 'Площадки', navAnom: 'Аномалии', navSettings: 'Настройки', logout: 'Выйти',
+    run: 'Проверка идёт', runBad: 'Связь потеряна', runRefused: 'Доступ запрещён', navDash: 'Обзор', navTargets: 'Цели', navSites: 'Площадки', navAnom: 'Аномалии', navSettings: 'Настройки', logout: 'Выйти',
     sitesSum: 'Площадок: {0}', colSite: 'Площадка', colRole: 'Роль', colVer: 'Версия', colLastReport: 'Посл. отчёт', roleLeader: 'Ведущий', roleFollower: 'Ведомый', roleNone: 'Один',
     siteSelf: 'Этот хост', site_online: 'В сети', site_delayed: 'Задержка', site_offline: 'Не в сети',
     otherNodes: 'Другие узлы', peersLoading: 'Загрузка других площадок…', peersNone: 'Других площадок нет',
@@ -1130,7 +1132,7 @@ async function getJSON(url) {
   const res = await fetch(url);
   if (res.status === 401) { location.href = '/login'; throw new Error('sign in'); }
   const d = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(d.error || `HTTP ${res.status}`);
+  if (!res.ok) { const e = new Error(d.error || `HTTP ${res.status}`); e.status = res.status; throw e; }
   return d;
 }
 async function sendBody(method, url, body, type) {
@@ -1152,6 +1154,9 @@ const RANGES = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '30d': 259
 let range = lsGet('fp_range');
 if (!RANGES[range]) range = '6h';
 let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true, summarySite = 0;
+// The server's reason when it refuses us outright (403), shown above the page:
+// "connection lost" would send the operator looking in the wrong place.
+let refusedMsg = '';
 let localSummary = { targets: [], counts: {} }; // this host's summary, for the Targets page while viewing a follower
 let cfgs = [];            // GET /api/targets: interval, pace, options per target
 let sites = [];           // GET /api/sites: local host + reporting followers
@@ -2167,7 +2172,9 @@ function renderAll() {
   renderAnom();
   $('fTargets').textContent = (summary.targets || []).length;
   $('fRetention').textContent = info.retention_days ? T('days', info.retention_days) : '–';
-  $('runText').textContent = summaryOK ? T('run') : T('runBad');
+  $('runText').textContent = summaryOK ? T('run') : refusedMsg ? T('runRefused') : T('runBad');
+  $('refused').textContent = summaryOK ? '' : refusedMsg;
+  $('refused').hidden = summaryOK || !refusedMsg;
   $('run').classList.toggle('bad', !summaryOK);
 }
 function setQuery(v) { query = v.trim(); $('q').value = v; renderAll(); }
@@ -2197,12 +2204,13 @@ async function refresh(withTargets) {
       (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster(), loadSites(),
       withTargets ? loadRegistration() : Promise.resolve()]);
     if (seq !== refreshSeq || site !== currentSite) return;
-    summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true; summarySite = site;
+    summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true; summarySite = site; refusedMsg = '';
     if (site === 0) localSummary = summary;
     if (t) cfgs = t;
   } catch (e) {
     if (seq !== refreshSeq || site !== currentSite) return;
     summaryOK = false;
+    refusedMsg = e && e.status === 403 ? e.message : '';
     // Never show one site's numbers under another's name.
     if (summarySite !== site) { summary = { targets: [], counts: {} }; summaryAt = 0; summarySite = site; }
   }
