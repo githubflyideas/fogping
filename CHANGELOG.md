@@ -3,7 +3,7 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.8.16 - 2026-12-18
 
 - A synced target resumed on a follower runs again at once and stays in the
   follower's reports. Before, a report sent between the resume and the next
