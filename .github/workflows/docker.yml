@@ -1,6 +1,6 @@
-# Multi-arch image → Docker Hub + GHCR.
-# Needs: DOCKERHUB_USER in the repository Variables and DOCKERHUB_TOKEN in Secrets (a Docker Hub access token, Read & Write).
-# Pull requests only build, without pushing, to check the Dockerfile.
+# Multi-arch image: built and smoke-tested, not pushed. Publishing is off;
+# to turn it back on, set PUSH below and add DOCKERHUB_USER (Variables) and
+# DOCKERHUB_TOKEN (Secrets).
 name: docker
 
 on:
@@ -23,7 +23,7 @@ jobs:
       contents: read
       packages: write   # to push to GHCR
     env:
-      PUSH: ${{ github.event_name != 'pull_request' }}
+      PUSH: 'false' # no registry push (was: every tag)
       VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
