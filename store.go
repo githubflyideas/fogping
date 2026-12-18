@@ -658,31 +658,43 @@ func (r *rollupSched) tick(s *Store, now time.Time) {
 	r.last = now
 }
 
-// rollupUnarchivedLocal rolls up any local raw rounds older than cut whose
-// hourly bucket does not yet exist in rounds_hourly, preventing permanent data
-// loss when a host is down longer than HotDays before Retention runs.
-func (s *Store) rollupUnarchivedLocal(cut int64) error {
-	cut = cut / bucketSec * bucketSec
-	rows, err := s.db.Query(`SELECT DISTINCT target_id FROM rounds WHERE t < ?`, cut)
+// archiveLocal archives and prunes complete hours of local raw rounds older
+// than cut, preventing permanent data loss when a host is down longer than
+// HotDays before Retention runs. cut must be hour-aligned.
+func (s *Store) archiveLocal(cut int64) error {
+	rows, err := s.db.Query("SELECT DISTINCT target_id FROM rounds WHERE t < ?", cut)
 	if err != nil {
 		return err
 	}
-	var tids []int64
+	var ids []int64
 	for rows.Next() {
 		var id int64
 		if err := rows.Scan(&id); err != nil {
 			rows.Close()
 			return err
 		}
-		tids = append(tids, id)
+		ids = append(ids, id)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if len(tids) == 0 {
-		return nil
+	var failures []error
+	for _, id := range ids {
+		if err := s.archiveTarget(id, cut); err != nil {
+			failures = append(failures, err)
+		}
 	}
+	return errors.Join(failures...)
+}
+
+// Archive and prune complete hours in one write transaction per target.
+func (s *Store) archiveTarget(id, cut int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 
 	type agg struct {
 		id, t                int64
@@ -712,8 +724,8 @@ func (s *Store) rollupUnarchivedLocal(cut int64) error {
 		open = false
 	}
 
-	for _, id := range tids {
-		rRows, err := s.db.Query(`SELECT t, sent, recv, samples, burst FROM rounds WHERE target_id = ? AND t < ? ORDER BY t`, id, cut)
+	{
+		rRows, err := tx.Query(`SELECT t, sent, recv, samples, burst FROM rounds WHERE target_id = ? AND t < ? ORDER BY t`, id, cut)
 		if err != nil {
 			return err
 		}
@@ -755,18 +767,15 @@ func (s *Store) rollupUnarchivedLocal(cut int64) error {
 		}
 		closeBucket()
 	}
-	if len(out) == 0 {
-		return nil
-	}
-
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO rounds_hourly
+	// Older releases may have pruned the start of an already archived hour.
+	stmt, err := tx.Prepare(`INSERT INTO rounds_hourly
 	    (target_id,t,lo,p50,p90,p99,hi,p10,p25,p75,p95,loss_pct,bursts,n,jitter,max_loss,sent,jitter_n)
-	    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ ON CONFLICT(target_id,t) DO UPDATE SET
+ (lo,p50,p90,p99,hi,p10,p25,p75,p95,loss_pct,bursts,n,jitter,max_loss,sent,jitter_n) =
+ (excluded.lo,excluded.p50,excluded.p90,excluded.p99,excluded.hi,excluded.p10,excluded.p25,excluded.p75,excluded.p95,excluded.loss_pct,excluded.bursts,excluded.n,excluded.jitter,excluded.max_loss,excluded.sent,excluded.jitter_n)
+ WHERE excluded.n > COALESCE(rounds_hourly.n,0)
+ AND excluded.sent >= COALESCE(rounds_hourly.sent,0)`)
 	if err != nil {
 		return err
 	}
@@ -786,6 +795,9 @@ func (s *Store) rollupUnarchivedLocal(cut int64) error {
 			return err
 		}
 	}
+	if _, err := tx.Exec(`DELETE FROM rounds WHERE target_id=? AND t<?`, id, cut); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -794,41 +806,16 @@ func (s *Store) rollupUnarchivedLocal(cut int64) error {
 // scans on WITHOUT ROWID tables instead of full table scans.
 func (s *Store) Retention(now time.Time, rawDays, keepDays int) {
 	if rawDays > 0 {
-		cut := now.AddDate(0, 0, -rawDays).Unix()
-		if err := s.rollupUnarchivedLocal(cut); err != nil {
-			log.Printf("retention: archiving old local rounds: %v", err)
-		} else {
-			var dropped int64
-			var tids []int64
-			if rows, err := s.db.Query(`SELECT id FROM targets ORDER BY id`); err == nil {
-				for rows.Next() {
-					var id int64
-					if rows.Scan(&id) == nil {
-						tids = append(tids, id)
-					}
-				}
-				rows.Close()
-			}
-			for _, id := range tids {
-				res, err := s.db.Exec(`DELETE FROM rounds WHERE target_id = ? AND t < ?`, id, cut)
-				if err != nil {
-					log.Printf("retention: raw rounds target %d: %v", id, err)
-					continue
-				}
-				if n, _ := res.RowsAffected(); n > 0 {
-					dropped += n
-				}
-			}
-			if dropped > 0 {
-				log.Printf("retention: dropped %d raw rounds older than %dd", dropped, rawDays)
-			}
+		cut := now.AddDate(0, 0, -rawDays).Unix() / bucketSec * bucketSec
+		if err := s.archiveLocal(cut); err != nil {
+			log.Printf("retention: archiving local rounds: %v", err)
 		}
 		s.retainNodeRounds(cut)
 	}
 	if keepDays > 0 {
 		keepCut := now.AddDate(0, 0, -keepDays).Unix()
 		var tids []int64
-		if rows, err := s.db.Query(`SELECT id FROM targets ORDER BY id`); err == nil {
+		if rows, err := s.db.Query(`SELECT DISTINCT target_id FROM rounds_hourly`); err == nil {
 			for rows.Next() {
 				var id int64
 				if rows.Scan(&id) == nil {
@@ -847,7 +834,7 @@ func (s *Store) Retention(now time.Time, rawDays, keepDays int) {
 			uid    string
 		}
 		var nks []nk
-		if rows, err := s.db.Query(`SELECT node_id, uid FROM node_targets`); err == nil {
+		if rows, err := s.db.Query(`SELECT DISTINCT node_id, target_uid FROM node_rounds_hourly`); err == nil {
 			for rows.Next() {
 				var k nk
 				if rows.Scan(&k.nodeID, &k.uid) == nil {
