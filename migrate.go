@@ -28,6 +28,7 @@ var migrations = []func(tx *sql.Tx) error{
 	migrateV6,
 	migrateV7,
 	migrateV8,
+	migrateV9,
 }
 
 func schemaVersion() int { return len(migrations) }
@@ -342,5 +343,18 @@ func backupBeforeUpgrade(db *sql.DB, dir string) error {
 func migrateV8(tx *sql.Tx) error {
 	_, err := tx.Exec(`ALTER TABLE rounds_hourly ADD COLUMN sent INTEGER;
 ALTER TABLE rounds_hourly ADD COLUMN jitter_n INTEGER;`)
+	return err
+}
+
+// migrateV9 keeps a follower's history past the raw window: its rounds are
+// rolled into hourly buckets just before retention deletes them.
+func migrateV9(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE TABLE node_rounds_hourly (
+	   node_id    INTEGER NOT NULL,
+	   target_uid TEXT    NOT NULL,
+	   t          INTEGER NOT NULL,
+	   bucket     TEXT    NOT NULL,
+	   PRIMARY KEY (node_id, target_uid, t)
+	 ) WITHOUT ROWID`)
 	return err
 }

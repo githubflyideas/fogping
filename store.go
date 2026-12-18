@@ -656,6 +656,9 @@ func (s *Store) Retention(now time.Time, rawDays, keepDays int) {
 		if _, err := s.db.Exec(`DELETE FROM rounds_hourly WHERE t < ?`, now.AddDate(0, 0, -keepDays).Unix()); err != nil {
 			log.Printf("retention: hourly rounds: %v", err)
 		}
+		if _, err := s.db.Exec(`DELETE FROM node_rounds_hourly WHERE t < ?`, now.AddDate(0, 0, -keepDays).Unix()); err != nil {
+			log.Printf("retention: follower hourly rounds: %v", err)
+		}
 	}
 	s.reclaim()
 }

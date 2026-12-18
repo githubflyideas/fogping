@@ -444,8 +444,10 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 		// leader still holds for this node but the snapshot lacks was
 		// deleted or stopped there, so it goes here too, history included.
 		if len(p.Targets) == 0 {
-			if _, err := tx.Exec(`DELETE FROM node_rounds WHERE node_id = ?`, nodeID); err != nil {
-				return 0, 0, err
+			for _, q := range []string{`DELETE FROM node_rounds WHERE node_id = ?`, `DELETE FROM node_rounds_hourly WHERE node_id = ?`} {
+				if _, err := tx.Exec(q, nodeID); err != nil {
+					return 0, 0, err
+				}
 			}
 			if _, err := tx.Exec(`DELETE FROM node_targets WHERE node_id = ?`, nodeID); err != nil {
 				return 0, 0, err
@@ -459,8 +461,10 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 				args = append(args, rt.UID)
 			}
 			in := "(" + strings.Join(ph, ",") + ")"
-			if _, err := tx.Exec(`DELETE FROM node_rounds WHERE node_id = ? AND target_uid NOT IN `+in, args...); err != nil {
-				return 0, 0, err
+			for _, q := range []string{`DELETE FROM node_rounds WHERE node_id = ? AND target_uid NOT IN `, `DELETE FROM node_rounds_hourly WHERE node_id = ? AND target_uid NOT IN `} {
+				if _, err := tx.Exec(q+in, args...); err != nil {
+					return 0, 0, err
+				}
 			}
 			if _, err := tx.Exec(`DELETE FROM node_targets WHERE node_id = ? AND uid NOT IN `+in, args...); err != nil {
 				return 0, 0, err
@@ -494,14 +498,22 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 }
 
 func (s *Store) deleteNodeData(nodeID int64) {
-	for _, q := range []string{`DELETE FROM node_rounds WHERE node_id = ?`, `DELETE FROM node_targets WHERE node_id = ?`} {
+	for _, q := range []string{`DELETE FROM node_rounds WHERE node_id = ?`, `DELETE FROM node_rounds_hourly WHERE node_id = ?`, `DELETE FROM node_targets WHERE node_id = ?`} {
 		if _, err := s.db.Exec(q, nodeID); err != nil {
 			log.Printf("cluster: deleting data of node %d: %v", nodeID, err)
 		}
 	}
 }
 
+// retainNodeRounds rolls followers' raw rounds older than cut into hourly
+// buckets and deletes them, in one transaction. cut is rounded down to the
+// hour, so an hour is only ever rolled up once, from all its rounds.
 func (s *Store) retainNodeRounds(cut int64) {
+	cut = cut / bucketSec * bucketSec
+	if err := s.rollupNodeRounds(cut); err != nil {
+		log.Printf("retention: rolling up follower rounds: %v", err)
+		return // keep the raw rounds; the next run tries again
+	}
 	res, err := s.db.Exec(`DELETE FROM node_rounds WHERE t < ?`, cut)
 	if err != nil {
 		log.Printf("retention: follower rounds: %v", err)
@@ -631,7 +643,21 @@ func (s *Store) ReadNodeRange(ctx context.Context, nodeID int64, uid string, fro
 	if time.Duration(to-from)*time.Second <= hourlyFrom {
 		return Series{Tier: "raw", Rounds: rounds}
 	}
-	return Series{Tier: "hourly", Buckets: bucketizeRounds(rounds)}
+	// Hours still held raw win over a stored bucket for the same hour.
+	buckets := bucketizeRounds(rounds)
+	if stored := s.readNodeHourly(ctx, nodeID, uid, from, to); len(stored) > 0 {
+		have := make(map[int64]bool, len(buckets))
+		for _, b := range buckets {
+			have[b.T] = true
+		}
+		for _, b := range stored {
+			if !have[b.T] {
+				buckets = append(buckets, b)
+			}
+		}
+		sort.Slice(buckets, func(i, j int) bool { return buckets[i].T < buckets[j].T })
+	}
+	return Series{Tier: "hourly", Buckets: buckets}
 }
 
 func bucketizeRounds(rounds []Round) []Bucket {
@@ -875,4 +901,98 @@ func (a *webApp) handleSeriesPeers(w http.ResponseWriter, r *http.Request) {
 		resp.Peers = append(resp.Peers, ps)
 	}
 	writeJSON(w, resp)
+}
+
+func (s *Store) rollupNodeRounds(cut int64) error {
+	rows, err := s.db.Query(`SELECT node_id, target_uid, t, sent, recv, samples, burst, z, err
+	                           FROM node_rounds WHERE t < ? ORDER BY node_id, target_uid, t`, cut)
+	if err != nil {
+		return err
+	}
+	type key struct {
+		node int64
+		uid  string
+	}
+	var out []struct {
+		k key
+		b Bucket
+	}
+	var cur key
+	var group []Round
+	flush := func() {
+		for _, b := range bucketizeRounds(group) {
+			out = append(out, struct {
+				k key
+				b Bucket
+			}{cur, b})
+		}
+		group = group[:0]
+	}
+	for rows.Next() {
+		var k key
+		var r Round
+		var blob []byte
+		var b int
+		if err := rows.Scan(&k.node, &k.uid, &r.T, &r.S, &r.R, &blob, &b, &r.Z, &r.E); err != nil {
+			rows.Close()
+			return err
+		}
+		if k != cur {
+			flush()
+			cur = k
+		}
+		r.MS = unpackSamples(blob)
+		r.B = b != 0
+		group = append(group, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	flush()
+	if len(out) == 0 {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO node_rounds_hourly(node_id, target_uid, t, bucket) VALUES(?,?,?,?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for _, o := range out {
+		js, err := json.Marshal(o.b)
+		if err != nil {
+			return err
+		}
+		if _, err := stmt.Exec(o.k.node, o.k.uid, o.b.T, string(js)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) readNodeHourly(ctx context.Context, nodeID int64, uid string, from, to int64) []Bucket {
+	rows, err := s.db.QueryContext(ctx, `SELECT bucket FROM node_rounds_hourly
+	   WHERE node_id = ? AND target_uid = ? AND t BETWEEN ? AND ? ORDER BY t`, nodeID, uid, from/bucketSec*bucketSec, to)
+	if err != nil {
+		log.Printf("query node hourly: %v", err)
+		return nil
+	}
+	defer rows.Close()
+	var out []Bucket
+	for rows.Next() {
+		var js string
+		var b Bucket
+		if err := rows.Scan(&js); err != nil || json.Unmarshal([]byte(js), &b) != nil {
+			log.Printf("read node hourly bucket: %v", err)
+			continue
+		}
+		out = append(out, b)
+	}
+	logRowsErr(ctx, "read node hourly", rows)
+	return out
 }
