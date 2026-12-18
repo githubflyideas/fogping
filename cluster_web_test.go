@@ -79,3 +79,47 @@ func TestFollowALeaderFromTheWebUI(t *testing.T) {
 		t.Fatalf("a follower became leader: %d", w.Code)
 	}
 }
+
+func TestLeaveFromTheWebUI(t *testing.T) {
+	lh := newClusterHarness(t)
+	if _, err := lh.leader.CreateTarget(tcpTarget("shared")); err != nil {
+		t.Fatal(err)
+	}
+	h, cfg := standaloneMux(t)
+	if w := post(h, "/api/cluster/leave", ``); w.Code != http.StatusConflict {
+		t.Fatalf("leave while standalone: %d", w.Code)
+	}
+	w := post(h, "/api/cluster/follow", `{"leader":"`+lh.srv.URL+`","code":"`+lh.code(t, "")+`","node_name":"nara"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("follow: %d %s", w.Code, w.Body)
+	}
+	c := cfg.cluster()
+	if w := post(h, "/api/cluster/leave", `{"synced":"bogus"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("bad synced: %d", w.Code)
+	}
+	if w := post(h, "/api/cluster/leave", `{"synced":"keep"}`); w.Code != http.StatusOK {
+		t.Fatalf("leave: %d %s", w.Code, w.Body)
+	}
+	if cfg.cluster() != nil || !c.left() {
+		t.Fatal("still in the cluster after leaving")
+	}
+	if got, err := setupCluster(cfg.DataDir, false, "", "", ""); err != nil || got != nil {
+		t.Fatalf("after a restart: %+v %v", got, err)
+	}
+	// Standalone again: it can lead, and stop leading.
+	if w := post(h, "/api/cluster/leader", `{}`); w.Code != http.StatusOK {
+		t.Fatalf("become leader after leaving: %d", w.Code)
+	}
+	if w := post(h, "/api/cluster/leave", ``); w.Code != http.StatusOK {
+		t.Fatalf("stop leading: %d %s", w.Code, w.Body)
+	}
+	if got, err := setupCluster(cfg.DataDir, false, "", "", ""); err != nil || got != nil {
+		t.Fatalf("leader again after a restart: %+v %v", got, err)
+	}
+	// A leader started with --leader is told to drop the flag instead.
+	cfg.LeaderFlag = true
+	post(h, "/api/cluster/leader", `{}`)
+	if w := post(h, "/api/cluster/leave", ``); w.Code != http.StatusConflict {
+		t.Fatalf("--leader host stopped leading from the web: %d", w.Code)
+	}
+}

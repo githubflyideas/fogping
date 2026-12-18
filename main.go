@@ -125,6 +125,7 @@ func main() {
 		log.Fatalf("fogping did not start: %v", err)
 	}
 	cfg.Cluster = cluster
+	cfg.LeaderFlag = *leader
 	cfg.Reg = loadRegistration(cfg.DataDir, licenseKeys)
 	if l := cfg.Reg.describe(time.Now()); l != "" {
 		log.Print(l)
@@ -158,8 +159,8 @@ func main() {
 	go store.flushLoop(stop)
 	go housekeeping(cfg, store, stop)
 	if cluster.isFollower() {
-		go cluster.syncLoop(store, run, stop)
-		go cluster.reportLoop(store, stop)
+		go cluster.syncLoop(store, run, cluster.until(stop))
+		go cluster.reportLoop(store, cluster.until(stop))
 	}
 
 	mode := "read-only targets (restart with --edit to change them in the web UI)"

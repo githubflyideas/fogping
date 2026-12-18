@@ -3,6 +3,13 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- The web UI can also undo a cluster: a follower leaves its leader (keeping
+  its synced targets as local ones, or stopping them), and a leader chosen
+  in the web UI stops leading. Either way the host is standalone, now and
+  after a restart. `POST /api/cluster/leave`.
+
 ## 1.8.8 - 2026-12-18
 
 - Rotated the registration signing keys. Registration keys issued

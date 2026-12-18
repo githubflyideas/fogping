@@ -48,6 +48,35 @@ type Cluster struct {
 	mu      sync.Mutex
 	status  followerStatus
 	etag    string
+
+	// Leaving from the web UI: quit ends this follower's loops, and syncMu
+	// keeps a pull from applying while the synced targets are being let go.
+	quit     chan struct{}
+	quitOnce sync.Once
+	syncMu   sync.Mutex
+}
+
+// until is stop, or this follower leaving, whichever comes first.
+func (c *Cluster) until(stop <-chan struct{}) <-chan struct{} {
+	out := make(chan struct{})
+	go func() {
+		defer close(out)
+		select {
+		case <-stop:
+		case <-c.quit:
+		}
+	}()
+	return out
+}
+
+// left reports whether this follower has left the cluster.
+func (c *Cluster) left() bool {
+	select {
+	case <-c.quit:
+		return true
+	default:
+		return false
+	}
 }
 
 // clusterFile is what --join leaves in the data directory (mode 0600): the
@@ -86,7 +115,7 @@ func newLeader() *Cluster { return &Cluster{Role: roleLeader, codes: newJoinCode
 
 func newFollower(f clusterFile) *Cluster {
 	return &Cluster{
-		Role: roleFollower, file: f, syncNow: make(chan struct{}, 1),
+		Role: roleFollower, file: f, syncNow: make(chan struct{}, 1), quit: make(chan struct{}),
 		status: followerStatus{Conflicts: []syncConflict{}, Skipped: []syncSkip{}},
 		client: &http.Client{
 			Timeout: 15 * time.Second,
@@ -240,6 +269,11 @@ func (c *Cluster) requestSync() {
 }
 
 func (c *Cluster) syncOnce(store *Store, run *Runner) {
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
+	if c.left() {
+		return
+	}
 	if store.reconcile.Swap(false) {
 		c.mu.Lock()
 		c.etag = ""
@@ -354,7 +388,7 @@ func (a *webApp) handleCluster(w http.ResponseWriter, r *http.Request) {
 			internalErr(w, err)
 			return
 		}
-		writeJSON(w, map[string]any{"role": roleLeader, "revision": a.store.clusterRevision(),
+		writeJSON(w, map[string]any{"role": roleLeader, "leader_flag": a.cfg.LeaderFlag, "revision": a.store.clusterRevision(),
 			"node_limit": a.cfg.Reg.nodeLimit(time.Now()), "nodes": nodes})
 	default:
 		stopped, err := a.store.stoppedTargets()

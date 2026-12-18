@@ -34,13 +34,18 @@ func writeLeaderMarker(dir string) error {
 		[]byte("This host leads its fogping cluster (chosen in the web UI). Delete this file to stop leading.\n"), 0o600)
 }
 
-// cluster is the current role; the web UI can change it once, from standalone.
+// roleBox holds a role chosen in the web UI; a nil c is standalone.
+type roleBox struct{ c *Cluster }
+
+// cluster is the current role: the one chosen in the web UI, else the start-up one.
 func (c *Config) cluster() *Cluster {
-	if p := c.live.Load(); p != nil {
-		return p
+	if b := c.live.Load(); b != nil {
+		return b.c
 	}
 	return c.Cluster
 }
+
+func (c *Config) setCluster(x *Cluster) { c.live.Store(&roleBox{c: x}) }
 
 var errNotStandalone = errors.New("this fogping is already in a cluster")
 
@@ -56,7 +61,7 @@ func (a *webApp) becomeLeader(w http.ResponseWriter, r *http.Request, _ int64) {
 		internalErr(w, fmt.Errorf("saving the leader role: %w", err))
 		return
 	}
-	a.cfg.live.Store(newLeader())
+	a.cfg.setCluster(newLeader())
 	log.Printf("cluster: this host is now a leader (chosen in the web UI)")
 	writeJSON(w, map[string]any{"role": roleLeader})
 }
@@ -93,9 +98,66 @@ func (a *webApp) followLeader(w http.ResponseWriter, r *http.Request, _ int64) {
 		return
 	}
 	c.file = f
-	a.cfg.live.Store(c)
-	go c.syncLoop(a.store, a.run, a.cfg.Stop)
-	go c.reportLoop(a.store, a.cfg.Stop)
+	a.cfg.setCluster(c)
+	go c.syncLoop(a.store, a.run, c.until(a.cfg.Stop))
+	go c.reportLoop(a.store, c.until(a.cfg.Stop))
 	log.Printf("cluster: joined %s as %q (from the web UI)", f.Leader, f.NodeName)
 	writeJSON(w, map[string]any{"role": roleFollower, "leader": f.Leader, "node_name": f.NodeName})
+}
+
+// leaveCluster is POST /api/cluster/leave: a follower leaves its leader (its
+// synced targets are kept as local ones, or stopped), a leader stops leading.
+// Either way this host is standalone afterwards, now and at the next start.
+func (a *webApp) leaveCluster(w http.ResponseWriter, r *http.Request, _ int64) {
+	var body struct {
+		Synced string `json:"synced"` // follower: keep (default) or stop
+	}
+	if r.ContentLength != 0 && !decodeJSON(w, r, &body) {
+		return
+	}
+	if body.Synced == "" {
+		body.Synced = "keep"
+	}
+	if body.Synced != "keep" && body.Synced != "stop" {
+		jsonErr(w, http.StatusBadRequest, `synced must be "keep" or "stop"`)
+		return
+	}
+	a.cfg.roleMu.Lock()
+	defer a.cfg.roleMu.Unlock()
+	c := a.cfg.cluster()
+	switch {
+	case c == nil:
+		jsonErr(w, http.StatusConflict, "this fogping is not in a cluster")
+	case c.Role == roleLeader:
+		if a.cfg.LeaderFlag {
+			jsonErr(w, http.StatusConflict, "this fogping was started with --leader: remove that flag and restart to stop leading")
+			return
+		}
+		if err := os.Remove(filepath.Join(a.cfg.DataDir, leaderMarkerName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			internalErr(w, fmt.Errorf("removing the leader role: %w", err))
+			return
+		}
+		a.cfg.setCluster(nil)
+		log.Printf("cluster: this host no longer leads (from the web UI); its followers keep probing what they last had")
+		writeJSON(w, map[string]any{"role": "standalone"})
+	default:
+		c.quitOnce.Do(func() { close(c.quit) })
+		c.syncMu.Lock() // no pull is applying now, and none will
+		n, err := a.store.leaveCluster(body.Synced == "keep")
+		c.syncMu.Unlock()
+		if err != nil {
+			internalErr(w, err)
+			return
+		}
+		if err := os.Remove(filepath.Join(a.cfg.DataDir, clusterFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			internalErr(w, fmt.Errorf("removing %s: %w", clusterFileName, err))
+			return
+		}
+		if err := a.run.Reload(); err != nil {
+			log.Printf("reload after leaving: %v", err)
+		}
+		a.cfg.setCluster(nil)
+		log.Printf("cluster: left %s from the web UI; %d synced target(s) %s", c.file.Leader, n, map[bool]string{true: "kept as local", false: "stopped"}[body.Synced == "keep"])
+		writeJSON(w, map[string]any{"role": "standalone", "targets": n, "node_name": c.file.NodeName})
+	}
 }

@@ -456,6 +456,7 @@ func (a *webApp) registerCluster(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/cluster/report", a.handleReport)
 	mux.HandleFunc("POST /api/cluster/leader", a.write(a.becomeLeader))
 	mux.HandleFunc("POST /api/cluster/follow", a.write(a.followLeader))
+	mux.HandleFunc("POST /api/cluster/leave", a.write(a.leaveCluster))
 	mux.HandleFunc("POST /api/cluster/join-codes", a.write(a.createJoinCode))
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", a.write(a.revokeClusterNode))
 }

@@ -24,7 +24,9 @@ type Config struct {
 	Reg           *Registration   // the installed registration key, if any (license.go)
 	Stop          <-chan struct{} // closed at shutdown; ends loops started at run time
 
-	live   atomic.Pointer[Cluster] // a role chosen in the web UI (cluster_web.go)
+	LeaderFlag bool // started with --leader: the web UI cannot drop the role
+
+	live   atomic.Pointer[roleBox] // a role chosen in the web UI (cluster_web.go)
 	roleMu sync.Mutex              // one role change at a time
 }
 

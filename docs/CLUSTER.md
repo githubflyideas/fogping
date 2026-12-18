@@ -27,6 +27,12 @@ With `--edit`, a standalone host's **Settings → Cluster** offers both steps:
 - **Join an existing leader**: the leader's address, a join code made on the
   leader, and optionally a name. The host follows at once, as `--join` would.
 
+- **Leave the cluster** (follower): keep the synced targets as local ones, or
+  stop them. Ask the leader's admin to revoke the node afterwards.
+- **Stop leading** (leader chosen in the web UI): the host is standalone again;
+  its followers keep probing what they last had. A leader started with
+  `--leader` stops leading by dropping the flag.
+
 The command-line way below does the same.
 
 ## Starting a leader
