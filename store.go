@@ -129,6 +129,11 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 		return nil, err
 	}
 	ro.SetMaxOpenConns(2)
+	defer func() {
+		if !ok {
+			ro.Close()
+		}
+	}()
 	s := &Store{
 		ro:    ro,
 		db:    db,
