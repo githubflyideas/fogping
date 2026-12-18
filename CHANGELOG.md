@@ -3,6 +3,12 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Rotated the registration signing keys. Registration keys issued
+  before this change are no longer accepted; contact us for a
+  replacement if yours stops working after upgrading.
+
 ## 1.8.7 - 2026-12-17
 
 - Six full README editions in population order: English, Simplified
