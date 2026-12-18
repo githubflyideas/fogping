@@ -148,11 +148,21 @@ func icmpRound(ctx context.Context, host string, packets int, gap, timeout time.
 }
 
 func icmpSocket() (fd int, raw bool, err error) {
+	// Close-on-exec, set under ForkLock as package net does: an external prober
+	// started while this round is open must not inherit the socket. A raw one
+	// (fogping running as root or with CAP_NET_RAW) would hand the plugin the
+	// power to send and read any ICMP on the host.
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
 	fd, err = syscall.Socket(syscall.AF_INET, syscall.SOCK_DGRAM, syscall.IPPROTO_ICMP)
 	if err == nil {
+		syscall.CloseOnExec(fd)
 		return fd, false, nil
 	}
 	fd, err = syscall.Socket(syscall.AF_INET, syscall.SOCK_RAW, syscall.IPPROTO_ICMP)
+	if err == nil {
+		syscall.CloseOnExec(fd)
+	}
 	return fd, true, err
 }
 

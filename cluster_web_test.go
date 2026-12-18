@@ -27,7 +27,7 @@ func standaloneMuxStore(t *testing.T) (http.Handler, *Config, *Store) {
 }
 
 func post(h http.Handler, path, body string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest("POST", "http://fp.local"+path, strings.NewReader(body))
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8518"+path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -55,7 +55,7 @@ func TestBecomeLeaderFromTheWebUI(t *testing.T) {
 	}
 	// A cross-site page cannot do it.
 	h2, _ := standaloneMux(t)
-	req := httptest.NewRequest("POST", "http://fp.local/api/cluster/leader", strings.NewReader(`{}`))
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8518/api/cluster/leader", strings.NewReader(`{}`))
 	req.Header.Set("Origin", "https://evil.example")
 	w := httptest.NewRecorder()
 	h2.ServeHTTP(w, req)
@@ -168,7 +168,7 @@ func TestRoleChangeDuringLeaderRequests(t *testing.T) {
 				return
 			default:
 			}
-			req := httptest.NewRequest(method, "http://fp.local"+path, strings.NewReader(body))
+			req := httptest.NewRequest(method, "http://127.0.0.1:8518"+path, strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
 			req.RemoteAddr = "192.0.2.1:1234"
 			h.ServeHTTP(httptest.NewRecorder(), req)
@@ -225,7 +225,7 @@ func TestEmptyChunkedBodyKeepsDefaults(t *testing.T) {
 	h, _ := standaloneMux(t)
 	post(h, "/api/cluster/leader", `{}`)
 	for _, path := range []string{"/api/cluster/join-codes", "/api/cluster/leave"} {
-		req := httptest.NewRequest("POST", "http://fp.local"+path, strings.NewReader(""))
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8518"+path, strings.NewReader(""))
 		req.ContentLength = -1 // as for Transfer-Encoding: chunked
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)

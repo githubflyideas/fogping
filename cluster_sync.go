@@ -48,11 +48,14 @@ func (s *Store) applyLeaderConfig(cfg leaderConfig) (applyResult, error) {
 		return applyResult{}, err
 	}
 	a := &syncApplier{tx: tx, rows: rows, byUID: map[string]*targetRow{}, byName: map[string]*targetRow{},
-		want: map[string]bool{}, res: applyResult{Conflicts: []syncConflict{}, Skipped: []syncSkip{}}}
+		want: map[string]bool{}, dropped: map[int64]bool{}, res: applyResult{Conflicts: []syncConflict{}, Skipped: []syncSkip{}}}
 	for _, r := range rows {
 		a.byUID[r.uid], a.byName[r.name] = r, r
 	}
 	valid := a.validate(cfg.Targets)
+	if err := a.dropActiveMissing(); err != nil {
+		return a.res, err
+	}
 	if err := a.parkRenames(valid); err != nil {
 		return a.res, err
 	}
@@ -74,6 +77,7 @@ type syncApplier struct {
 	rows          []*targetRow
 	byUID, byName map[string]*targetRow
 	want          map[string]bool // uids the leader sends, after validation
+	dropped       map[int64]bool  // rows deactivated by dropActiveMissing this batch
 	res           applyResult
 }
 
@@ -118,13 +122,14 @@ func (a *syncApplier) parkRenames(valid []TargetCfg) error {
 		if r == nil || r.origin != originSynced || !r.active || r.stopped || r.name == t.Name {
 			continue
 		}
-		// Only park when another existing target in this batch wants r's old name
-		// and r's new name is not already held by a local or stopped target.
+		// Park whenever another target in this batch (existing or newly
+		// added) wants r's old name and r's new name is not held by a local
+		// or stopped target.
 		holder, ok := wantedNames[r.name]
-		if !ok || holder == t.UID || a.byUID[holder] == nil {
+		if !ok || holder == t.UID {
 			continue
 		}
-		if o := a.byName[t.Name]; o != nil && o != r && (o.stopped || (o.active && o.origin != originSynced && !a.want[o.uid])) {
+		if o := a.byName[t.Name]; o != nil && o != r && (o.stopped || (!a.want[o.uid] && (!o.active || o.origin != originSynced))) {
 			continue
 		}
 		parked := "\x00park:" + r.uid
@@ -146,10 +151,22 @@ func (a *syncApplier) apply(t TargetCfg) error {
 		return nil // stopped here: the leader's changes wait until it is resumed
 	}
 	if o := a.byName[t.Name]; o != nil && o != r {
-		if r != nil || o.active || o.stopped || a.want[o.uid] {
+		if o.active || o.stopped || a.want[o.uid] || (r != nil && !a.dropped[o.id]) {
 			return a.conflict(t, r, nameHolder(o, a.want[o.uid]))
 		}
-		r = o // a deleted row under this name: reuse it and its history
+		if r == nil {
+			r = o // a deleted row under this name: reuse it and its history
+		} else {
+			// A deleted row holds the name this target is renamed to:
+			// park the deleted row's name so the rename can take it.
+			parked := "\x00park:" + o.uid
+			if _, err := a.tx.Exec(`UPDATE targets SET name=? WHERE id=?`, parked, o.id); err != nil {
+				return fmt.Errorf("%q: %w", t.Name, err)
+			}
+			delete(a.byName, o.name)
+			o.name = parked
+			a.byName[parked] = o
+		}
 	}
 	if r == nil {
 		res, err := a.tx.Exec(`INSERT INTO targets(uid,name,type,host,port,pace,interval_sec,options,grp,origin,active,stopped)
@@ -216,6 +233,25 @@ func (a *syncApplier) conflict(t TargetCfg, r *targetRow, kind string) error {
 	return err
 }
 
+// dropActiveMissing deactivates active (non-stopped) synced targets the
+// leader no longer sends before applying the batch, so a newly added target
+// in the same sync can reuse the vacated name and its history without a
+// false conflict. Stopped targets stay protected until dropMissing.
+func (a *syncApplier) dropActiveMissing() error {
+	for _, r := range a.rows {
+		if r.origin != originSynced || a.want[r.uid] || !r.active || r.stopped {
+			continue
+		}
+		if _, err := a.tx.Exec(`UPDATE targets SET active = 0 WHERE id = ?`, r.id); err != nil {
+			return err
+		}
+		r.active = false
+		a.dropped[r.id] = true
+		a.res.Removed++
+	}
+	return nil
+}
+
 // dropMissing stops probing the synced targets the leader no longer sends.
 func (a *syncApplier) dropMissing() error {
 	for _, r := range a.rows {
@@ -225,6 +261,7 @@ func (a *syncApplier) dropMissing() error {
 		if _, err := a.tx.Exec(`UPDATE targets SET active = 0, stopped = 0 WHERE id = ?`, r.id); err != nil {
 			return err
 		}
+		r.active, r.stopped = false, false
 		a.res.Removed++
 	}
 	return nil

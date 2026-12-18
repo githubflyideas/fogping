@@ -171,3 +171,41 @@ func TestUntrustedDirectoriesAreRefused(t *testing.T) {
 		t.Fatalf("loaded %v from a world-writable probes directory", got)
 	}
 }
+
+// A prober that answers in time but leaves a background child must not leave
+// it running: the whole process group is killed once the round is read.
+func TestExternalProberLeavesNoChildren(t *testing.T) {
+	root := t.TempDir()
+	pidDir := t.TempDir()
+	os.Chmod(pidDir, 0o777)
+	pidFile := filepath.Join(pidDir, "pid")
+	plugin(t, root, "leaver", "", `
+cat >/dev/null
+sleep 300 >/dev/null 2>&1 </dev/null &
+echo $! > `+pidFile+`
+echo '{"protocol":"fogping-probe/1","sent":1,"received":1,"ms":[1]}'
+`, 0o755)
+	loadProbes(root)
+	if _, err := runPlugin(t, "leaver", 1, nil); err != nil {
+		t.Fatalf("round: %v", err)
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("prober wrote no pid: %v", err)
+	}
+	pid := strings.TrimSpace(string(b))
+	alive := func() bool {
+		st, err := os.ReadFile("/proc/" + pid + "/stat")
+		if err != nil {
+			return false
+		}
+		f := strings.Fields(string(st))
+		return len(f) > 2 && f[2] != "Z" // a zombie is dead, just not yet reaped
+	}
+	for i := 0; i < 40 && alive(); i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if alive() {
+		t.Fatalf("background child %s of the prober is still running", pid)
+	}
+}

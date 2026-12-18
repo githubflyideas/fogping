@@ -19,7 +19,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
@@ -36,35 +35,10 @@ const (
 // runMargin is allowed on top of packets*(gap+timeout) before a prober is stopped.
 var runMargin = 5 * time.Second
 
-// One empty directory is every external prober's working directory, so a plugin
-// that writes to "." cannot touch anything of fogping's. It is created when the
-// first plugin loads and removed by cleanupProbes at shutdown.
-var (
-	workdirMu  sync.Mutex
-	extWorkdir string
-)
-
-func emptyWorkdir() (string, error) {
-	workdirMu.Lock()
-	defer workdirMu.Unlock()
-	if extWorkdir == "" {
-		d, err := os.MkdirTemp("", "fogping-probe-")
-		if err != nil {
-			return "", err
-		}
-		extWorkdir = d
-	}
-	return extWorkdir, nil
-}
-
-func cleanupProbes() {
-	workdirMu.Lock()
-	defer workdirMu.Unlock()
-	if extWorkdir != "" {
-		os.RemoveAll(extWorkdir)
-		extWorkdir = ""
-	}
-}
+// Each run gets its own empty working directory, removed when the round
+// ends, so a plugin cannot read or tamper with what an earlier plugin (or
+// an earlier round) left behind, and nothing accumulates on disk.
+func cleanupProbes() {} // per-run directories clean themselves up
 
 var extSlots = make(chan struct{}, maxConcurrent)
 
@@ -126,10 +100,6 @@ func loadProbe(dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	workdir, err := emptyWorkdir()
-	if err != nil {
-		return "", err
-	}
 	if err := registerProber(&prober{
 		name:     m.Type,
 		label:    m.Label,
@@ -144,7 +114,7 @@ func loadProbe(dir string) (string, error) {
 			return nil
 		},
 		round: func(ctx context.Context, t TargetCfg, packets int, gap, timeout time.Duration) (Round, error) {
-			return runExternal(ctx, exe, workdir, t, packets, gap, timeout)
+			return runExternal(ctx, exe, t, packets, gap, timeout)
 		},
 	}); err != nil {
 		return "", err // refused: the caller logs it and skips this plugin
@@ -217,7 +187,7 @@ type probeRequest struct {
 // comes back on standard output and is judged by parseRoundResult. Nothing is on
 // the command line and the environment holds only a fixed PATH, so a value can
 // never become part of a shell command line or be read from ps.
-func runExternal(ctx context.Context, exe, workdir string, t TargetCfg, packets int, gap, timeout time.Duration) (Round, error) {
+func runExternal(ctx context.Context, exe string, t TargetCfg, packets int, gap, timeout time.Duration) (Round, error) {
 	var zero Round
 	select {
 	case extSlots <- struct{}{}:
@@ -246,6 +216,11 @@ func runExternal(ctx context.Context, exe, workdir string, t TargetCfg, packets 
 		return zero, err
 	}
 	cpu := int(deadline/time.Second) + 1
+	workdir, err := os.MkdirTemp("", "fogping-probe-")
+	if err != nil {
+		return zero, err
+	}
+	defer os.RemoveAll(workdir)
 	cmd := exec.CommandContext(cctx, self, probeExecArg, strconv.Itoa(cpu), exe)
 	cmd.Dir = workdir
 	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
@@ -259,6 +234,13 @@ func runExternal(ctx context.Context, exe, workdir string, t TargetCfg, packets 
 
 	started := time.Now()
 	runErr := cmd.Run()
+	// The context kill above only fires on a timeout or a stop. A prober that
+	// answers in time can still leave children behind (`sleep 600 &`); they
+	// would run on outside the deadline and the extSlots limit, so the whole
+	// group goes now. ESRCH (nothing left) is the usual answer.
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	if ctx.Err() != nil {
 		return zero, ctx.Err() // the target was stopped
 	}

@@ -60,7 +60,7 @@ func TestNumericButNotIPHostsAreRefused(t *testing.T) {
 
 // rawCall posts a body with an explicit Content-Type (empty means none at all).
 func rawCall(h http.Handler, method, path string, body io.Reader, contentType string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, "http://fp.local"+path, body)
+	req := httptest.NewRequest(method, "http://127.0.0.1:8518"+path, body)
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
