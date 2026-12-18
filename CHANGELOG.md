@@ -14,6 +14,9 @@ file was added are described on the GitHub Releases page.
   name clash), and gives no token for a revoked node. A lost-reply retry
   still works, now for every node a multi-use code admitted, and used-up
   codes are forgotten when they expire.
+- On the leader, a follower's stopped targets are no longer counted in Sites,
+  shown on its site dashboard or offered for its charts; their history is
+  still kept.
 
 ## 1.8.14 - 2026-12-18
 

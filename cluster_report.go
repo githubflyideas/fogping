@@ -628,7 +628,7 @@ func (s *Store) listSites(role string, localCount int, now time.Time) ([]siteInf
 	}
 	rows, err := s.db.Query(`
 		SELECT n.id, n.name, n.version, n.addr, n.last_seen, n.last_report_at, n.applied_revision,
-		       (SELECT COUNT(*) FROM node_targets nt WHERE nt.node_id = n.id)
+		       (SELECT COUNT(*) FROM node_targets nt WHERE nt.node_id = n.id AND nt.active = 1)
 		  FROM cluster_nodes n
 		 WHERE n.revoked = 0
 		 ORDER BY n.id`)
@@ -648,11 +648,14 @@ func (s *Store) listSites(role string, localCount int, now time.Time) ([]siteInf
 	return out, rows.Err()
 }
 
+// nodeTargets, like nodeTargetUID and the count in listSites, covers the targets
+// a follower runs: stopped ones keep their rows (and history) but are not shown,
+// as on the follower itself.
 func (s *Store) nodeTargets(nodeID int64) ([]TargetCfg, error) {
 	rows, err := s.db.Query(`
 		SELECT uid, name, type, host, port, interval_sec, pace, grp, origin
 		  FROM node_targets
-		 WHERE node_id = ?
+		 WHERE node_id = ? AND active = 1
 		 ORDER BY name`, nodeID)
 	if err != nil {
 		return nil, err
@@ -672,7 +675,7 @@ func (s *Store) nodeTargets(nodeID int64) ([]TargetCfg, error) {
 func (s *Store) nodeTargetUID(nodeID int64, nameOrUID string) (string, bool) {
 	var uid string
 	err := s.db.QueryRow(
-		`SELECT uid FROM node_targets WHERE node_id = ? AND (uid = ? OR name = ?) LIMIT 1`,
+		`SELECT uid FROM node_targets WHERE node_id = ? AND active = 1 AND (uid = ? OR name = ?) LIMIT 1`,
 		nodeID, nameOrUID, nameOrUID,
 	).Scan(&uid)
 	return uid, err == nil

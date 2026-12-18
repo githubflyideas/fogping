@@ -158,3 +158,40 @@ func TestJoinCodesForgetSpentEntries(t *testing.T) {
 		t.Errorf("%d expired spent entries kept", len(j.spent))
 	}
 }
+
+// A target stopped on a follower stays in node_targets (its history is
+// kept), but the leader neither counts, lists nor resolves it as running.
+func TestLeaderHidesStoppedFollowerTargets(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now()
+	id, err := s.addNode("sh-01", sha256Hex("t"), now, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []struct {
+		uid, name string
+		active    int
+	}{{"u-run", "running", 1}, {"u-stop", "stopped", 0}} {
+		if _, err := s.db.Exec(`INSERT INTO node_targets(node_id, uid, name, type, host, port, interval_sec, pace, grp, origin, last_t, active)
+			VALUES (?, ?, ?, 'tcp', '192.0.2.1', 80, 60, 0, '', 'local', 0, ?)`, id, r.uid, r.name, r.active); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sites, err := s.listSites(roleLeader, 0, now)
+	if err != nil || len(sites) != 2 || sites[1].TargetCount != 1 {
+		t.Errorf("sites: %+v %v", sites, err)
+	}
+	ts, err := s.nodeTargets(id)
+	if err != nil || len(ts) != 1 || ts[0].Name != "running" {
+		t.Errorf("node targets: %+v %v", ts, err)
+	}
+	if _, ok := s.nodeTargetUID(id, "stopped"); ok {
+		t.Error("a stopped target resolved by name")
+	}
+	if _, ok := s.nodeTargetUID(id, "u-stop"); ok {
+		t.Error("a stopped target resolved by uid")
+	}
+	if uid, ok := s.nodeTargetUID(id, "running"); !ok || uid != "u-run" {
+		t.Errorf("running: %q %v", uid, ok)
+	}
+}
