@@ -56,14 +56,15 @@ var (
 type joinCodes struct {
 	mu    sync.Mutex
 	codes map[string]*joinCode // by SHA-256 of the code
-	// spent remembers a code that admitted a node, briefly: if the reply
-	// carrying the token was lost, the same code and name retry and get a
-	// fresh token for the same node instead of a ghost row eating quota.
+	// spent remembers each node a code admitted, by code and name, until the
+	// code expires: if the reply carrying the token was lost, the same code
+	// and name retry and get a fresh token for the same node instead of a
+	// ghost row eating quota. Only a node that never used its token and was
+	// not revoked counts as such a retry (see reissue in handleJoin).
 	spent map[string]spentJoin
 }
 
 type spentJoin struct {
-	name    string
 	nodeID  int64
 	expires time.Time
 }
@@ -88,6 +89,11 @@ func (j *joinCodes) issue(ttl time.Duration, uses int, now time.Time) (string, t
 			delete(j.codes, k)
 		}
 	}
+	for k, sp := range j.spent {
+		if !now.Before(sp.expires) {
+			delete(j.spent, k)
+		}
+	}
 	j.codes[sha256Hex(code)] = &joinCode{expires: exp, left: uses}
 	return code, exp
 }
@@ -95,16 +101,24 @@ func (j *joinCodes) issue(ttl time.Duration, uses int, now time.Time) (string, t
 // use spends one use of code if it is valid, but only when admit succeeds:
 // a join refused for its name or for the node limit leaves the code intact.
 // The lock covers admit, so a one-use code admits exactly one node.
-func (j *joinCodes) use(code string, name string, now time.Time, admit func() (int64, error), reissue func(id int64) error) (int64, error) {
+// reissue reports whether the remembered node was still waiting for its first
+// token; when it was not (in service, or revoked), this is no retry and the
+// code is judged afresh.
+func (j *joinCodes) use(code string, name string, now time.Time, admit func() (int64, error), reissue func(id int64) (bool, error)) (int64, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	h := sha256Hex(strings.ToLower(strings.TrimSpace(code)))
-	if sp, ok := j.spent[h]; ok && sp.name == name && now.Before(sp.expires) {
+	key := h + "\x00" + name
+	if sp, ok := j.spent[key]; ok && now.Before(sp.expires) {
 		// Lost-reply retry: same code, same name, same node, fresh token.
-		if err := reissue(sp.nodeID); err != nil {
+		done, err := reissue(sp.nodeID)
+		if err != nil {
 			return 0, err
 		}
-		return sp.nodeID, nil
+		if done {
+			return sp.nodeID, nil
+		}
+		delete(j.spent, key)
 	}
 	c, ok := j.codes[h]
 	if !ok || c.left <= 0 || now.After(c.expires) {
@@ -115,7 +129,7 @@ func (j *joinCodes) use(code string, name string, now time.Time, admit func() (i
 		return 0, err
 	}
 	c.left--
-	j.spent[h] = spentJoin{name: name, nodeID: id, expires: c.expires}
+	j.spent[key] = spentJoin{nodeID: id, expires: c.expires}
 	return id, nil
 }
 
@@ -344,9 +358,16 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
 	id, err = c.codes.use(body.Code, name, now, func() (int64, error) {
 		return a.store.addNode(name, sha256Hex(token), now, a.cfg.Reg.nodeLimit(now))
-	}, func(nodeID int64) error {
-		_, err := a.store.db.Exec(`UPDATE cluster_nodes SET token_sha256 = ? WHERE id = ? AND revoked = 0`, sha256Hex(token), nodeID)
-		return err
+	}, func(nodeID int64) (bool, error) {
+		// Only a node that never pulled with its first token: one in service
+		// keeps it (a replayed code must not take it over), and a revoked one
+		// gets none.
+		res, err := a.store.db.Exec(`UPDATE cluster_nodes SET token_sha256 = ? WHERE id = ? AND revoked = 0 AND last_seen = 0`, sha256Hex(token), nodeID)
+		if err != nil {
+			return false, err
+		}
+		n, err := res.RowsAffected()
+		return n == 1, err
 	})
 	settled = true
 	switch {

@@ -175,7 +175,8 @@ func TestJoinCodesAndNodeLimit(t *testing.T) {
 		!strings.Contains(err.Error(), "already in the cluster") {
 		t.Fatalf("a taken node name must be refused: %v", err)
 	}
-	if _, err := h.join(t, "sh-02", code); err != nil {
+	sh02, err := h.join(t, "sh-02", code)
+	if err != nil {
 		t.Fatal(err) // 2 followers now
 	}
 	if _, err := h.join(t, "sh-03", code); err == nil || !strings.Contains(err.Error(), "registration") {
@@ -192,10 +193,13 @@ func TestJoinCodesAndNodeLimit(t *testing.T) {
 	if _, err := h.join(t, "sh-03", code); err != nil {
 		t.Fatalf("join after a revoke: %v", err)
 	}
+	// sh-02 in service (it has pulled): the same code and name again is a
+	// clash, not a lost-reply retry that would take its token.
+	h.leader.touchNode(sh02.NodeID, 0, "", "", time.Now())
 	dir := filepath.Join(h.followerDir, "x")
 	os.MkdirAll(dir, 0o755)
 	if _, err := joinCluster(context.Background(), dir, h.srv.URL, "sh-02", code, http.DefaultClient); err == nil ||
-		!strings.Contains(err.Error(), "already in the cluster") && !strings.Contains(err.Error(), "registration") {
+		!strings.Contains(err.Error(), "already in the cluster") {
 		t.Fatalf("expected a refusal, got %v", err)
 	}
 }
@@ -205,7 +209,7 @@ func TestJoinCodeIsSpentAndExpires(t *testing.T) {
 	now := time.Now()
 	code, _ := j.issue(time.Minute, 1, now)
 	ok := func() (int64, error) { return 7, nil }
-	reissue := func(id int64) error { return nil }
+	reissue := func(id int64) (bool, error) { return true, nil }
 	if _, err := j.use(code, "n1", now, ok, reissue); err != nil {
 		t.Fatal(err)
 	}

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Behind a reverse proxy without a login, one flag names the proxy's host
@@ -58,5 +60,101 @@ func TestAllowHostLetsAProxyNameThrough(t *testing.T) {
 	// A Host that is not a plain name is not echoed back as advice.
 	if w := do("GET", "ev<il>.example", ""); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "<il>") {
 		t.Errorf("odd host: %d %s", w.Code, w.Body)
+	}
+}
+
+// A join code's lost-reply retry may only hand a fresh token to a node that
+// never used its first one, and never one that was revoked; a multi-use code
+// remembers every node it admitted, not only the last.
+func TestJoinRetryNeverTakesOverALiveNode(t *testing.T) {
+	h := newClusterHarness(t)
+	type joined struct {
+		NodeID int64  `json:"node_id"`
+		Token  string `json:"token"`
+	}
+	join := func(code, name string) (int, joined) {
+		resp := h.call(t, "POST", "/api/cluster/join", `{"code":"`+code+`","node_name":"`+name+`"}`)
+		var j joined
+		json.NewDecoder(resp.Body).Decode(&j)
+		return resp.StatusCode, j
+	}
+	pull := func(token string) int {
+		req, _ := http.NewRequest("GET", h.srv.URL+"/api/cluster/config", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+
+	// One-use code, node in service: a replay must not replace its token.
+	code := h.code(t, `{"uses":1,"ttl_minutes":10}`)
+	st, a := join(code, "n1")
+	if st != 200 || pull(a.Token) != 200 {
+		t.Fatalf("first join: %d", st)
+	}
+	if st, _ := join(code, "n1"); st != http.StatusForbidden {
+		t.Errorf("replay after use: %d, want 403", st)
+	}
+	if pull(a.Token) != 200 {
+		t.Error("the live node's token was replaced")
+	}
+
+	h.leader.revokeNode(a.NodeID) // free-tier room for the next steps
+
+	// Multi-use code: a live same-name node is a name clash.
+	multi := h.code(t, `{"uses":5,"ttl_minutes":10}`)
+	st, b := join(multi, "n2")
+	if st != 200 || pull(b.Token) != 200 {
+		t.Fatalf("n2 join: %d", st)
+	}
+	if st, _ := join(multi, "n2"); st != http.StatusConflict {
+		t.Errorf("second n2 after use: %d, want 409", st)
+	}
+	if pull(b.Token) != 200 {
+		t.Error("n2's token was replaced")
+	}
+
+	h.leader.revokeNode(b.NodeID)
+
+	// Lost replies for two nodes of one code: both retries work.
+	st, c := join(multi, "n3")
+	st2, _ := join(multi, "n4")
+	if st != 200 || st2 != 200 {
+		t.Fatalf("n3/n4: %d %d", st, st2)
+	}
+	st, c2 := join(multi, "n3")
+	if st != 200 || c2.NodeID != c.NodeID || pull(c2.Token) != 200 || pull(c.Token) == 200 {
+		t.Errorf("n3 retry: %d %+v (first %+v)", st, c2, c)
+	}
+
+	h.leader.revokeNode(c.NodeID)
+
+	// Revoked before it ever pulled: a replay gets no token.
+	st, d := join(multi, "n5")
+	if st != 200 {
+		t.Fatalf("n5: %d", st)
+	}
+	if err := h.leader.revokeNode(d.NodeID); err != nil {
+		t.Fatal(err)
+	}
+	if st, d2 := join(multi, "n5"); st == 200 && d2.NodeID == d.NodeID {
+		t.Errorf("replay after revoke returned a token for the revoked node")
+	}
+}
+
+func TestJoinCodesForgetSpentEntries(t *testing.T) {
+	j := newJoinCodes()
+	now := time.Unix(1_700_000_000, 0)
+	ok := func() (int64, error) { return 1, nil }
+	for i := 0; i < 10; i++ {
+		code, _ := j.issue(time.Minute, 1, now)
+		j.use(code, "n", now, ok, func(int64) (bool, error) { return true, nil })
+	}
+	j.issue(time.Minute, 1, now.Add(2*time.Minute))
+	if len(j.spent) != 0 {
+		t.Errorf("%d expired spent entries kept", len(j.spent))
 	}
 }

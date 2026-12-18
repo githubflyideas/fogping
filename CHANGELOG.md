@@ -9,6 +9,11 @@ file was added are described on the GitHub Releases page.
   (or `FOGPING_ALLOW_HOST`) is all it takes to open fogping by its name; other
   names stay refused against DNS rebinding. When a name is refused, the page now
   shows why and the exact line to add, instead of "Connection lost".
+- A join code replayed with a node's name no longer replaces the token of
+  that node once it is in service (the replay is refused as a used code or a
+  name clash), and gives no token for a revoked node. A lost-reply retry
+  still works, now for every node a multi-use code admitted, and used-up
+  codes are forgotten when they expire.
 
 ## 1.8.14 - 2026-12-18
 
