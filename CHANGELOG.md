@@ -25,9 +25,10 @@ file was added are described on the GitHub Releases page.
 - When the site being viewed disappears (revoked, or it left), the page
   switches back to this host but stays where you are instead of jumping to
   the dashboard.
-- Short-window statistics are served from memory again when the in-memory
-  history covers the window; the database is read only for the part it does
-  not hold (as 1.8.14 does for 24 hours at fast intervals).
+- The dashboard no longer queries the database for every target on every
+  refresh: a window the in-memory history covers is answered from memory,
+  and only a longer one (such as 24 hours at fast probe intervals) reads the
+  database.
 
 ## 1.8.14 - 2026-12-18
 
