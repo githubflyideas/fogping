@@ -9,6 +9,24 @@ file was added are described on the GitHub Releases page.
   its synced targets as local ones, or stopping them), and a leader chosen
   in the web UI stops leading. Either way the host is standalone, now and
   after a restart. `POST /api/cluster/leave`.
+- Security: with `--public-only`, joining a leader from the web UI could
+  reach this machine, the local network or a cloud metadata address. The
+  cluster client (join, sync, report) now connects through the same
+  public-address check as probes, and no longer uses proxy environment
+  variables, so the node token only goes to the leader.
+- The 10-second limit on reading a login request now takes effect (it fell
+  back to the server's 30-second read timeout).
+- A follower's history is kept past the raw window as hourly buckets on
+  the leader, like the leader's own; before, its long-range charts were
+  empty past the two-day raw window. Schema migrations V8 and V9; the database is backed
+  up before upgrading, as usual.
+- More accurate statistics: a probe result with a `null` RTT is refused;
+  a round with less loss than usual is never marked as a burst; hourly
+  loss is weighted by packets and jitter by rounds (older hourly data,
+  which lacks the counts, is shown with "≈"); a failed last write on
+  shutdown is reported.
+- Over HTTPS (or behind a proxy sending `X-Forwarded-Proto: https`),
+  responses carry `Strict-Transport-Security`.
 
 ## 1.8.8 - 2026-12-18
 

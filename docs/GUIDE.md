@@ -396,7 +396,7 @@ proxy you named:
 `--trusted-proxy` takes addresses or CIDR ranges, comma-separated. Leave it out and
 the header is never read. The proxy must set or append `X-Forwarded-For` (Caddy and
 nginx's `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` do). When the
-proxy also sends `X-Forwarded-Proto: https`, the session cookie is marked `Secure`.
+proxy also sends `X-Forwarded-Proto: https`, the session cookie is marked `Secure` and responses carry `Strict-Transport-Security`.
 
 ## Data, retention and backup
 

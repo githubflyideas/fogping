@@ -343,3 +343,23 @@ func isTimeout(err error) bool {
 	ne, ok := err.(net.Error)
 	return ok && ne.Timeout()
 }
+
+// Over HTTPS (directly or behind a proxy that says so) browsers are told to
+// stay on HTTPS; over plain HTTP no such header is sent.
+func TestHSTSOnlyOverTLS(t *testing.T) {
+	h := securityHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	for _, c := range []struct {
+		proto string
+		want  bool
+	}{{"", false}, {"https", true}} {
+		r := httptest.NewRequest("GET", "/", nil)
+		if c.proto != "" {
+			r.Header.Set("X-Forwarded-Proto", c.proto)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if got := w.Header().Get("Strict-Transport-Security") != ""; got != c.want {
+			t.Errorf("proto %q: HSTS %v, want %v", c.proto, got, c.want)
+		}
+	}
+}
