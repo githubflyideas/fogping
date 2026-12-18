@@ -204,8 +204,16 @@ func TestRunnerBatchRenameSwapAndDeleteRename(t *testing.T) {
 	if idAlpha != b.ID || idBeta != a.ID {
 		t.Fatalf("swap ids alpha=%d beta=%d want %d/%d", idAlpha, idBeta, b.ID, a.ID)
 	}
-	if len(ringAlpha) == 0 || ringAlpha[len(ringAlpha)-1].T != 1700000002 ||
-		len(ringBeta) == 0 || ringBeta[len(ringBeta)-1].T != 1700000001 {
+	has := func(ring []Round, ts int64) bool {
+		for _, r := range ring {
+			if r.T == ts {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(ringAlpha, 1700000002) || has(ringAlpha, 1700000001) ||
+		!has(ringBeta, 1700000001) || has(ringBeta, 1700000002) {
 		t.Fatalf("rings crossed: alpha=%+v beta=%+v", ringAlpha, ringBeta)
 	}
 	if _, err := s.db.Exec(`UPDATE targets SET active=0, name='__del__' WHERE id=?`, b.ID); err != nil {

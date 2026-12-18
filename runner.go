@@ -52,6 +52,8 @@ func (r *Runner) apply(fresh []TargetCfg) {
 	for _, t := range fresh {
 		want[t.ID] = t
 	}
+	var removed []string
+	renames := map[string]string{}
 	for id, lt := range r.live {
 		t, ok := want[id]
 		if ok && sameTarget(t, lt.cfg) {
@@ -65,13 +67,19 @@ func (r *Runner) apply(fresh []TargetCfg) {
 		delete(r.live, id)
 		switch {
 		case !ok:
-			r.store.RemoveTarget(lt.cfg.Name)
+			removed = append(removed, lt.cfg.Name)
 			log.Printf("[%s] target removed (history kept)", lt.cfg.Name)
 		case t.Name != lt.cfg.Name:
-			r.store.RenameTarget(lt.cfg.Name, t.Name)
+			renames[lt.cfg.Name] = t.Name
 			log.Printf("[%s] renamed to %q", lt.cfg.Name, t.Name)
 		}
 	}
+	// Removals before renames, renames as one batch: swapped names or
+	// delete-A + rename-B-to-A never clobber live state.
+	for _, name := range removed {
+		r.store.RemoveTarget(name)
+	}
+	r.store.RenameTargets(renames)
 	for id, t := range want {
 		if _, ok := r.live[id]; ok {
 			continue

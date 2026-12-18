@@ -125,12 +125,24 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 	// ro serves read-only multi-statement snapshots. BEGIN on db is IMMEDIATE
 	// (it takes the write lock); here it is DEFERRED, so a snapshot never waits
 	// on a writer, nor a writer on it.
-	roURI := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro&_busy_timeout=5000&_txlock=deferred"}).String()
+	// The URI needs an absolute path: with the default relative ./data,
+	// "file://data/fogping.db" makes SQLite read "data" as a host name and
+	// every read-only snapshot fails. Ping now so a bad DSN stops startup
+	// instead of the first cluster request.
+	absPath, err := filepath.Abs(dbPath)
+	if err != nil {
+		return nil, err
+	}
+	roURI := (&url.URL{Scheme: "file", Path: filepath.ToSlash(absPath), RawQuery: "mode=ro&_busy_timeout=5000&_txlock=deferred"}).String()
 	ro, err := sql.Open(sqliteDriver(), roURI)
 	if err != nil {
 		return nil, err
 	}
 	ro.SetMaxOpenConns(2)
+	if err := ro.Ping(); err != nil {
+		ro.Close()
+		return nil, err
+	}
 	defer func() {
 		if !ok {
 			ro.Close()
@@ -202,18 +214,43 @@ func (s *Store) RemoveTarget(name string) {
 // RenameTarget moves the live state to a new name. History follows automatically:
 // rows are keyed by target_id, and the id doesn't change on rename.
 func (s *Store) RenameTarget(old, new string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	id, ok := s.ids[old]
-	if !ok {
+	s.RenameTargets(map[string]string{old: new})
+}
+
+// RenameTargets applies a batch of renames atomically without clobbering
+// swapped (A<->B) or chained (A->B->C) names: every old name is lifted out
+// before any new name is put back.
+func (s *Store) RenameTargets(renames map[string]string) {
+	if len(renames) == 0 {
 		return
 	}
-	s.ids[new], s.rings[new] = id, s.rings[old]
-	delete(s.ids, old)
-	delete(s.rings, old)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type saved struct {
+		newName string
+		id      int64
+		ring    []Round
+	}
+	var moved []saved
+	for old, nw := range renames {
+		if old == nw {
+			continue
+		}
+		id, ok := s.ids[old]
+		if !ok {
+			continue
+		}
+		moved = append(moved, saved{newName: nw, id: id, ring: s.rings[old]})
+		delete(s.ids, old)
+		delete(s.rings, old)
+	}
+	for _, m := range moved {
+		s.ids[m.newName] = m.id
+		s.rings[m.newName] = m.ring
+	}
 	for i, n := range s.names {
-		if n == old {
-			s.names[i] = new
+		if nw, ok := renames[n]; ok {
+			s.names[i] = nw
 		}
 	}
 }

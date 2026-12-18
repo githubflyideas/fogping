@@ -3,8 +3,18 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.8.13 - 2026-12-18
 
+- Cluster config and report snapshots work again with the default
+  relative `./data` directory: the read-only connection now uses an
+  absolute path and is checked at startup.
+- Renames in one sync or reload are applied as a batch: swapped,
+  chained, delete-and-rename, rename-plus-new-target-taking-the-old-name
+  and same-name replacement no longer report false conflicts or cross
+  one target's history into another.
+- The ICMP socket is close-on-exec, external probers each run in their
+  own empty working directory that is removed afterwards, and a prober
+  that leaves background children has them stopped with the round.
 - Without a login, target and cluster changes are accepted only when the
   page was opened at localhost or an IP address. A web page on another
   domain could otherwise rebind its name to 127.0.0.1 (DNS rebinding) and,
