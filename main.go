@@ -203,7 +203,9 @@ func main() {
 	run.Stop()
 	// Let the loops finish their current round, request or write. Each is
 	// bounded by its own timeout; past this the store closes regardless.
-	if !waitGroup(&background, 20*time.Second) || !run.Wait(20*time.Second) {
+	bgDone := waitGroup(&background, 20*time.Second)
+	runDone := run.Wait(20 * time.Second)
+	if !bgDone || !runDone {
 		log.Printf("shutdown: some loops did not finish in time")
 	}
 	cleanupProbes()

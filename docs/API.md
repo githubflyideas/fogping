@@ -148,8 +148,10 @@ with nothing measured.
 
 ## Clusters
 
-Endpoints under `/api/cluster/` other than `GET /api/cluster` answer `404` on a
-fogping that was not started with `--leader`. How clusters work:
+Leader-only endpoints under `/api/cluster/` (such as `/config`, `/report`,
+`/join`, `/join-codes`, and `/nodes/{id}`) answer `404` when this host is not a
+cluster leader. Role-transition endpoints (`POST /api/cluster/leader`,
+`/follow`, `/leave`) answer `409` when called in the wrong role. How clusters work:
 [CLUSTER.md](CLUSTER.md).
 
 `GET /api/cluster` on a leader:

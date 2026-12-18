@@ -151,7 +151,7 @@ func TestFollowerReportingAndSites(t *testing.T) {
 func TestReportOnceLogsLeaderDropped(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"accepted":1,"dropped":3}`))
+		_, _ = w.Write([]byte(`{"ok":true,"accepted":1,"dropped":3}`))
 	}))
 	defer srv.Close()
 	store := newTestStore(t)
@@ -159,9 +159,7 @@ func TestReportOnceLogsLeaderDropped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := NewRunner(ProbeCfg{IntervalSec: 60, Packets: 1, TimeoutMs: 50}, store, NewDetector(store))
-	defer run.apply(nil)
-	if err := run.Reload(); err != nil {
+	if err := store.EnsureTarget(tgt); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Append(tgt.Name, Round{T: time.Now().Unix() - 10, S: 4, R: 4, MS: []float64{1, 2, 3, 4}}); err != nil {

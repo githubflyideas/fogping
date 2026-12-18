@@ -1,0 +1,234 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRetentionArchivesLocalRoundsAfterLongDowntime(t *testing.T) {
+	s := newTestStore(t)
+	tgt, err := s.CreateTarget(tcpTarget("downtime-host"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnsureTarget(tgt); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().Truncate(time.Hour)
+	oldHour := now.Add(-5 * 24 * time.Hour).Unix()
+
+	// Write raw rounds older than HotDays (2 days) with no prior Rollup.
+	if err := s.Append(tgt.Name, Round{T: oldHour + 60, S: 4, R: 4, MS: []float64{10, 12, 14, 16}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append(tgt.Name, Round{T: oldHour + 120, S: 4, R: 3, MS: []float64{20, 22, 24}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate restart after > HotDays downtime: Retention runs before any Rollup covers oldHour.
+	s.Retention(now, 2, 30)
+
+	// Raw rounds older than 2d must be pruned, but the hourly bucket must be preserved.
+	var rawCount int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM rounds WHERE target_id = ?`, tgt.ID).Scan(&rawCount); err != nil {
+		t.Fatal(err)
+	}
+	if rawCount != 0 {
+		t.Fatalf("expected 0 raw rounds after retention, got %d", rawCount)
+	}
+	ser := s.ReadRange(context.Background(), tgt.Name, oldHour-bucketSec, now.Unix())
+	if ser.Tier != "hourly" || len(ser.Buckets) != 1 {
+		t.Fatalf("expected 1 archived hourly bucket after long downtime, got tier=%q len=%d", ser.Tier, len(ser.Buckets))
+	}
+	if ser.Buckets[0].T != oldHour || ser.Buckets[0].N != 2 {
+		t.Fatalf("unexpected bucket: %+v", ser.Buckets[0])
+	}
+}
+
+func TestReportOnceRefusesOKFalseAck(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":false,"accepted":0,"dropped":0}`))
+	}))
+	defer srv.Close()
+
+	s := newTestStore(t)
+	tgt, err := s.CreateTarget(tcpTarget("alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EnsureTarget(tgt); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Append(tgt.Name, Round{T: time.Now().Unix() - 10, S: 4, R: 4, MS: []float64{1, 2, 3, 4}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	c := newFollower(clusterFile{Leader: srv.URL, Token: "tok"})
+	if _, err := c.reportOnce(s); err == nil {
+		t.Fatal("expected error when leader answers ok:false")
+	}
+
+	// The round must remain unreported so it will be retried.
+	var unreported int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM rounds WHERE reported = 0`).Scan(&unreported); err != nil {
+		t.Fatal(err)
+	}
+	if unreported != 1 {
+		t.Fatalf("expected 1 unreported round, got %d", unreported)
+	}
+}
+
+func TestApplyReportRejectsRevokedNodeInsideTx(t *testing.T) {
+	s := newTestStore(t)
+	now := time.Now()
+	nodeID, err := s.addNode("edge-1", sha256Hex("secret-tok"), now, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.revokeNode(nodeID); err != nil {
+		t.Fatal(err)
+	}
+
+	p := reportPayload{
+		Protocol: clusterProtocol,
+		Targets: []reportTarget{{
+			UID: "uid-1", Name: "alpha", Type: "tcp", Host: "1.1.1.1", Port: 443, IntervalSec: 60, Origin: "local",
+		}},
+		Rounds: []reportRound{{
+			UID: "uid-1", T: now.Unix() - 5, S: 4, R: 4, MS: sampleList{5, 6, 7, 8},
+		}},
+	}
+	if _, _, err := s.applyReport(nodeID, p, now); !errors.Is(err, errNodeRevoked) {
+		t.Fatalf("expected errNodeRevoked, got %v", err)
+	}
+
+	var nr, nt int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM node_rounds WHERE node_id = ?`, nodeID).Scan(&nr)
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM node_targets WHERE node_id = ?`, nodeID).Scan(&nt)
+	if nr != 0 || nt != 0 {
+		t.Fatalf("revoked node wrote zombie rows: node_rounds=%d node_targets=%d", nr, nt)
+	}
+}
+
+func TestClusterTokenThrottleBlocksLockedIPBeforeValidToken(t *testing.T) {
+	s := newTestStore(t)
+	cfg := Config{DataDir: t.TempDir()}
+	cfg.setCluster(newLeader())
+	mux := newMux(&cfg, s, NewRunner(ProbeCfg{IntervalSec: 60, Packets: 1, TimeoutMs: 50}, s, NewDetector(s)), nil)
+
+	validTok := "valid-node-token-123456"
+	if _, err := s.addNode("edge-1", sha256Hex(validTok), time.Now(), 10); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"config", http.MethodGet, "/api/cluster/config", ""},
+		{"report", http.MethodPost, "/api/cluster/report", `{"protocol":1,"targets":[],"rounds":[]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ip := "198.51.100.77:12345"
+			// Trigger lockout with bad tokens (5 free fails + 1 lock fail = 6 bad attempts).
+			for i := 0; i < loginFreeFails+1; i++ {
+				req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+				req.RemoteAddr = ip
+				req.Header.Set("Authorization", "Bearer bad-token")
+				if tc.body != "" {
+					req.Header.Set("Content-Type", "application/json")
+				}
+				w := httptest.NewRecorder()
+				mux.ServeHTTP(w, req)
+				if w.Code != http.StatusUnauthorized {
+					t.Fatalf("attempt %d: want 401, got %d", i+1, w.Code)
+				}
+			}
+			// Now send a VALID token from the same locked IP: must still be 429, never 200.
+			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
+			req.RemoteAddr = ip
+			req.Header.Set("Authorization", "Bearer "+validTok)
+			if tc.body != "" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			w := httptest.NewRecorder()
+			mux.ServeHTTP(w, req)
+			if w.Code != http.StatusTooManyRequests {
+				t.Fatalf("locked IP with valid token: want 429, got %d (%s)", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestReportRejectsNullRTTSample(t *testing.T) {
+	s := newTestStore(t)
+	cfg := Config{DataDir: t.TempDir()}
+	cfg.setCluster(newLeader())
+	mux := newMux(&cfg, s, NewRunner(ProbeCfg{IntervalSec: 60, Packets: 1, TimeoutMs: 50}, s, NewDetector(s)), nil)
+
+	tok := "node-tok-null-sample"
+	if _, err := s.addNode("edge-null", sha256Hex(tok), time.Now(), 10); err != nil {
+		t.Fatal(err)
+	}
+
+	body := `{"protocol":1,"targets":[{"uid":"u1","name":"a","type":"tcp","host":"1.1.1.1","port":443,"interval_sec":60}],"rounds":[{"uid":"u1","t":1700000000,"s":1,"r":1,"ms":[null]}]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/cluster/report", bytes.NewBufferString(body))
+	req.RemoteAddr = "203.0.113.10:9000"
+	req.Header.Set("Authorization", "Bearer "+tok)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for null RTT sample, got %d (%s)", w.Code, w.Body.String())
+	}
+}
+
+func TestSeriesPeersOmitsSeriesWhenNoTarget(t *testing.T) {
+	s := newTestStore(t)
+	cfg := Config{DataDir: t.TempDir()}
+	cfg.setCluster(newLeader())
+	mux := newMux(&cfg, s, NewRunner(ProbeCfg{IntervalSec: 60, Packets: 1, TimeoutMs: 50}, s, NewDetector(s)), nil)
+
+	tgt, err := s.CreateTarget(tcpTarget("alpha"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.addNode("peer-without-target", sha256Hex("tok-peer"), time.Now(), 10); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/api/series/peers?uid="+tgt.UID+"&from=1700000000&to=1700003600", nil)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("want 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	var raw struct {
+		Peers []map[string]any `json:"peers"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw.Peers) != 1 {
+		t.Fatalf("expected 1 peer, got %d", len(raw.Peers))
+	}
+	if _, hasSeries := raw.Peers[0]["series"]; hasSeries {
+		t.Fatalf("expected series omitted when has_target=false, got %v", raw.Peers[0]["series"])
+	}
+}

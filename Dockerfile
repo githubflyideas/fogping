@@ -59,7 +59,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=10s \
   CMD wget -q -O /dev/null http://127.0.0.1:8518/api/version || exit 1
 
 # Arguments go to fogping unchanged, for example:
-#   docker run ... githubflyideas/fogping --edit user=admin passwd=change-me
+#   docker run ... fogping --edit user=admin passwd=change-me
 # Where the command line is hard to change (Docker Desktop, NAS, RouterOS), use environment variables:
 #   FOGPING_EDIT=1  FOGPING_USER=admin  FOGPING_PASSWD=change-me  FOGPING_DAYS=30
 ENTRYPOINT ["docker-entrypoint"]

@@ -491,6 +491,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
         "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /api/cluster/join-codes:
     post:
@@ -1291,7 +1292,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, name, self, status, last_report_at, has_target, series]
+            required: [id, name, self, status, last_report_at, has_target]
             properties:
               id: { type: integer, description: 0 for this host. }
               name: { type: string }
