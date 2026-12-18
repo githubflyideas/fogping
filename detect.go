@@ -36,12 +36,13 @@ func (d *Detector) CheckBurst(name string, r Round) (bool, float64) {
 	}
 	series := make([]float64, len(hist))
 	for i, h := range hist {
-		series[i] = float64(h.S - h.R)
+		series[i] = float64(h.S-h.R) / float64(h.S)
 	}
-	if float64(loss) <= median(series) {
+	rate := float64(loss) / float64(r.S)
+	if rate <= median(series) {
 		return false, 0
 	}
-	z := robustZ(float64(loss), series)
+	z := robustZ(rate, series)
 	if z < 0 { // MAD=0: the healthy all-zero-loss baseline
 		return float64(loss)/float64(r.S) >= 0.10, 0
 	}
