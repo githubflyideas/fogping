@@ -33,7 +33,7 @@ func testImage(t *testing.T, format string, w, h int) []byte {
 }
 
 func logoCall(h http.Handler, method string, body []byte, hdr ...string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, "http://fp.local/api/branding/logo", bytes.NewReader(body))
+	req := httptest.NewRequest(method, "http://127.0.0.1:8518/api/branding/logo", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/octet-stream")
 	for i := 0; i+1 < len(hdr); i += 2 {
 		req.Header.Set(hdr[i], hdr[i+1])

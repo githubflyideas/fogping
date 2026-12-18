@@ -333,7 +333,7 @@ func TestGroupAndUID(t *testing.T) {
 	run := NewRunner(ProbeCfg{Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
 	h := newMux(&Config{Editable: true}, s, run, nil)
 	call := func(method, path, body string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req := httptest.NewRequest(method, "http://127.0.0.1:8518"+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, req)
@@ -396,7 +396,7 @@ func TestGroupAndUID(t *testing.T) {
 	defer s2.Close()
 	run2 := NewRunner(ProbeCfg{Packets: 1, TimeoutMs: 50}, s2, NewDetector(s2))
 	h2 := newMux(&Config{Editable: true}, s2, run2, nil)
-	req := httptest.NewRequest("POST", "/api/targets/import", strings.NewReader(exp))
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8518/api/targets/import", strings.NewReader(exp))
 	req.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	h2.ServeHTTP(w, req)

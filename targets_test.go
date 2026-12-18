@@ -89,7 +89,7 @@ func TestWebWriteGates(t *testing.T) {
 	run := NewRunner(ProbeCfg{Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
 	body := `{"type":"tcp","host":"127.0.0.1","port":1,"interval_sec":3600}`
 	do := func(h http.Handler, ct, origin string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("POST", "http://fp.local/api/targets", strings.NewReader(body))
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8518/api/targets", strings.NewReader(body))
 		if ct != "" {
 			req.Header.Set("Content-Type", ct)
 		}
@@ -112,7 +112,7 @@ func TestWebWriteGates(t *testing.T) {
 	if w := do(rw, "application/json", "http://evil.example"); w.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin must be refused, got %d", w.Code)
 	}
-	if w := do(rw, "application/json", "http://fp.local"); w.Code != http.StatusOK {
+	if w := do(rw, "application/json", "http://127.0.0.1:8518"); w.Code != http.StatusOK {
 		t.Fatalf("same-origin create failed: %d %s", w.Code, w.Body)
 	}
 	if got := run.Targets(); len(got) != 1 || got[0].Name != "127.0.0.1:1" {

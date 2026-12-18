@@ -25,7 +25,7 @@ func authTestMux(t *testing.T) http.Handler {
 }
 
 func authDo(h http.Handler, method, path, body, cookie, remote string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, "http://fp.local"+path, strings.NewReader(body))
+	req := httptest.NewRequest(method, "http://127.0.0.1:8518"+path, strings.NewReader(body))
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}

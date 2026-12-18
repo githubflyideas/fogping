@@ -3,6 +3,14 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Without a login, target and cluster changes are accepted only when the
+  page was opened at localhost or an IP address. A web page on another
+  domain could otherwise rebind its name to 127.0.0.1 (DNS rebinding) and,
+  with a matching Origin, change targets or make a `--localhost --edit`
+  instance follow a leader of its choosing. With a login nothing changes.
+
 ## 1.8.12 - 2026-12-18
 
 - Retention now archives and prunes each target's complete hours in
