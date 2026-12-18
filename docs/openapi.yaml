@@ -598,7 +598,11 @@ paths:
           in: query
           schema: { type: integer }
       responses:
-        "200": { description: Peer series aligned to the same window. }
+        "200":
+          description: Peer series aligned to the same window.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PeerSeries" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
   /api/cluster/report:
@@ -1276,6 +1280,26 @@ components:
               b: { type: boolean }
               z: { type: number }
               e: { type: string }
+    PeerSeries:
+      type: object
+      required: [uid, from, to, peers]
+      properties:
+        uid: { type: string }
+        from: { type: integer, description: Unix seconds. }
+        to: { type: integer, description: Unix seconds. }
+        peers:
+          type: array
+          items:
+            type: object
+            required: [id, name, self, status, last_report_at, has_target, series]
+            properties:
+              id: { type: integer, description: 0 for this host. }
+              name: { type: string }
+              self: { type: boolean }
+              status: { type: string, enum: [online, delayed, offline] }
+              last_report_at: { type: integer }
+              has_target: { type: boolean, description: Whether this site probes the target at all. }
+              series: { $ref: "#/components/schemas/Series" }
     Series:
       type: object
       required: [tier]

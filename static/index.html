@@ -1150,7 +1150,7 @@ async function sendJSON(method, url, body) {
 const RANGES = { '1h': 3600, '6h': 21600, '24h': 86400, '7d': 604800, '30d': 2592000 };
 let range = lsGet('fp_range');
 if (!RANGES[range]) range = '6h';
-let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true;
+let summary = { targets: [], counts: {} }, summaryAt = 0, summaryOK = true, summarySite = 0;
 let localSummary = { targets: [], counts: {} }; // this host's summary, for the Targets page while viewing a follower
 let cfgs = [];            // GET /api/targets: interval, pace, options per target
 let sites = [];           // GET /api/sites: local host + reporting followers
@@ -2189,12 +2189,14 @@ async function refresh(withTargets) {
       (withTargets || !cfgs.length) ? getJSON('/api/targets') : Promise.resolve(null), loadCluster(), loadSites(),
       withTargets ? loadRegistration() : Promise.resolve()]);
     if (seq !== refreshSeq || site !== currentSite) return;
-    summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true;
+    summary = s || { targets: [] }; summaryAt = Date.now(); summaryOK = true; summarySite = site;
     if (site === 0) localSummary = summary;
     if (t) cfgs = t;
   } catch (e) {
     if (seq !== refreshSeq || site !== currentSite) return;
     summaryOK = false;
+    // Never show one site's numbers under another's name.
+    if (summarySite !== site) { summary = { targets: [], counts: {} }; summarySite = site; }
   }
   applyRegistration();
   renderAll();

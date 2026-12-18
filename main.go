@@ -339,7 +339,7 @@ func parseAuthArgs(args []string) (map[string]string, error) {
 	return m, nil
 }
 
-// housekeeping: rollup on start and every 5 minutes; retention nightly at 00:05.
+// housekeeping: rollup on start and every 5 minutes; retention once a day.
 func housekeeping(cfg *Config, store *Store, stop chan struct{}) {
 	sched := &rollupSched{hot: time.Duration(cfg.HotDays) * 24 * time.Hour}
 	sched.tick(store, time.Now())
@@ -354,7 +354,7 @@ func housekeeping(cfg *Config, store *Store, stop chan struct{}) {
 		}
 		now := time.Now()
 		sched.tick(store, now)
-		if day := now.Format("2006-01-02"); now.Hour() == 0 && now.Minute() == 5 && last != day {
+		if day, due := retentionDue(last, now); due {
 			last = day
 			store.Retention(now, cfg.HotDays, cfg.RetentionDays)
 		}
@@ -406,4 +406,12 @@ func checkEditAllowed(edit, hasLogin, localOnly bool) error {
 		return fmt.Errorf("--edit needs a login or --localhost, e.g.:  ./fogping --edit user=admin passwd=change-me")
 	}
 	return nil
+}
+
+// retentionDue says whether the daily retention should run now: once a day,
+// at the first check from 00:05 on. A check that misses 00:05 (a long roll-up,
+// a restart) runs it late rather than skipping the day.
+func retentionDue(last string, now time.Time) (string, bool) {
+	day := now.Format("2006-01-02")
+	return day, day != last && (now.Hour() > 0 || now.Minute() >= 5)
 }

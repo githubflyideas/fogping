@@ -426,3 +426,20 @@ func TestSnapshotReadsDoNotWaitForWriters(t *testing.T) {
 		t.Fatalf("snapshot reads waited %v for a writer", d)
 	}
 }
+
+func TestRetentionRunsOnceADayEvenIfLate(t *testing.T) {
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 18, h, m, 0, 0, time.Local) }
+	if _, due := retentionDue("", at(0, 4)); due {
+		t.Error("ran before 00:05")
+	}
+	day, due := retentionDue("", at(0, 7)) // the 00:05 check was missed
+	if !due {
+		t.Fatal("a missed 00:05 skipped the day")
+	}
+	if _, due := retentionDue(day, at(13, 0)); due {
+		t.Error("ran twice in a day")
+	}
+	if _, due := retentionDue("", at(10, 0)); !due {
+		t.Error("a restart during the day never cleans up that day")
+	}
+}

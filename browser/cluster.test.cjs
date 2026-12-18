@@ -99,6 +99,19 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).locator('.tag', {hasText: 'revoked'}).waitFor();
     assert.match(await l.locator('#clInfo').textContent(), /1 \/ 3/);
 
+    await l.goto(leader + '/#/');
+    // Switching to a site whose summary fails shows nothing, not the last site's numbers.
+    await l.waitForFunction(() => sites.some(x => !x.self));
+    await l.evaluate(() => { summary = {targets: [{name: 'this-site-only', uid: 'u'}], counts: {}}; summarySite = 0; });
+    const before = errors.length;
+    await l.route(/\/api\/summary\?.*node=/, r => r.fulfill({status: 500, contentType: 'application/json', body: '{"error":"x"}'}));
+    await l.evaluate(() => setSite(sites.find(x => !x.self).id));
+    await l.waitForFunction(() => !summaryOK);
+    assert.equal(await l.evaluate(() => summary.targets.length), 0, 'another site\'s targets under this site');
+    await l.unroute(/\/api\/summary\?.*node=/);
+    await l.evaluate(() => setSite(0));
+    errors.splice(before); // the 500 above is the point of the check
+
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
@@ -192,6 +205,7 @@ test('registration turns the extras on and off', {timeout: 180000}, async () => 
     assert.equal(await p.locator('#brandHead').textContent(), 'Acme NOC <b>Tokyo</b>', 'shown as text, never as markup');
     assert.equal(await p.locator('#brandHead b').count(), 0);
     assert.ok(await p.locator('#brandFoot').isVisible());
+
 
     // Removing the key takes the extras away; the theme falls back.
     await p.goto(leader + '/#/settings/registration');
