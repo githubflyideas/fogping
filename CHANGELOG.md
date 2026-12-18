@@ -3,7 +3,7 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.8.15 - 2026-12-18
 
 - Behind a reverse proxy without a login, `--allow-host=fogping.example.com`
   (or `FOGPING_ALLOW_HOST`) is all it takes to open fogping by its name; other
