@@ -407,3 +407,22 @@ func TestNoReportAfterLeaving(t *testing.T) {
 		t.Fatalf("%d reports sent after leaving", hits)
 	}
 }
+
+// Reading the follower configuration must not wait for a writer: it is a
+// read-only snapshot. (A report batch's snapshot is read the same way; the
+// batch also writes, and that part waits its turn.)
+func TestSnapshotReadsDoNotWaitForWriters(t *testing.T) {
+	s := newTestStore(t)
+	w, err := s.db.Begin() // BEGIN IMMEDIATE: holds the write lock
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Rollback()
+	start := time.Now()
+	if _, err := s.leaderConfig(); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("snapshot reads waited %v for a writer", d)
+	}
+}

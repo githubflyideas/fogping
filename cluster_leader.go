@@ -226,7 +226,7 @@ type leaderConfig struct {
 // and the revision they are at, read together.
 func (s *Store) leaderConfig() (leaderConfig, error) {
 	out := leaderConfig{Protocol: clusterProtocol, Targets: []wireTarget{}}
-	tx, err := s.db.Begin()
+	tx, err := s.ro.Begin()
 	if err != nil {
 		return out, err
 	}

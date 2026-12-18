@@ -32,6 +32,7 @@ const (
 )
 
 type Store struct {
+	ro        *sql.DB     // read-only snapshots, see NewStore
 	reconcile atomic.Bool // local edits require a full pull even at the same leader revision
 
 	mu    sync.RWMutex
@@ -120,7 +121,16 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 		return nil, err
 	}
 
+	// ro serves read-only multi-statement snapshots. BEGIN on db is IMMEDIATE
+	// (it takes the write lock); here it is DEFERRED, so a snapshot never waits
+	// on a writer, nor a writer on it.
+	ro, err := sql.Open(sqliteDriver(), "file:"+dbPath+"?mode=ro&_busy_timeout=5000&_txlock=deferred")
+	if err != nil {
+		return nil, err
+	}
+	ro.SetMaxOpenConns(2)
 	s := &Store{
+		ro:    ro,
 		db:    db,
 		dir:   dir,
 		ids:   map[string]int64{},
@@ -136,7 +146,7 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return errors.Join(s.Flush(), s.db.Close()) }
+func (s *Store) Close() error { return errors.Join(s.Flush(), s.ro.Close(), s.db.Close()) }
 
 // EnsureTarget registers a target in the live set (creating a bare row if the name
 // is unknown, which only tests rely on) and replays its last 24h into the ring, so

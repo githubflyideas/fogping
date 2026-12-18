@@ -239,7 +239,7 @@ func (s *Store) collectReportBatch(floor int64, limit int) (reportPayload, []rep
 	}
 	out.Dropped = s.getReportDropped()
 
-	tx, err := s.db.Begin()
+	tx, err := s.ro.Begin()
 	if err != nil {
 		return out, nil, err
 	}
