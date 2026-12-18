@@ -412,6 +412,55 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
         "500": { $ref: "#/components/responses/Internal" }
+  /api/cluster/leader:
+    post:
+      tags: [cluster]
+      operationId: becomeLeader
+      summary: Make this standalone host the cluster leader, now and at every later start (needs `--edit`).
+      responses:
+        "200":
+          description: This host now leads.
+          content:
+            application/json:
+              schema: { type: object, required: [role], properties: { role: { type: string, enum: [leader] } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/cluster/follow:
+    post:
+      tags: [cluster]
+      operationId: followLeader
+      summary: Join a leader with a join code from this standalone host (needs `--edit`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [leader, code]
+              properties:
+                leader: { type: string, description: "The leader's address, such as https://leader.example.com:8518." }
+                code: { type: string }
+                node_name: { type: string, maxLength: 64, description: Default the host name. }
+      responses:
+        "200":
+          description: Joined; this host follows the leader from now on.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [role, leader, node_name]
+                properties:
+                  role: { type: string, enum: [follower] }
+                  leader: { type: string }
+                  node_name: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
   /api/cluster/join-codes:
     post:
       tags: [cluster]

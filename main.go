@@ -154,6 +154,7 @@ func main() {
 		log.Fatalf("load targets: %v", err)
 	}
 	stop := make(chan struct{})
+	cfg.Stop = stop
 	go store.flushLoop(stop)
 	go housekeeping(cfg, store, stop)
 	if cluster.isFollower() {

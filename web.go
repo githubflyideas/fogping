@@ -458,6 +458,8 @@ func (a *webApp) registerCluster(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/cluster/join", a.handleJoin)
 	mux.HandleFunc("GET /api/cluster/config", a.handleConfig)
 	mux.HandleFunc("POST /api/cluster/report", a.handleReport)
+	mux.HandleFunc("POST /api/cluster/leader", a.write(a.becomeLeader))
+	mux.HandleFunc("POST /api/cluster/follow", a.write(a.followLeader))
 	mux.HandleFunc("POST /api/cluster/join-codes", a.write(a.createJoinCode))
 	mux.HandleFunc("DELETE /api/cluster/nodes/{id}", a.write(a.revokeClusterNode))
 }
@@ -478,7 +480,7 @@ func (a *webApp) stopTarget(w http.ResponseWriter, r *http.Request, id int64) {
 func (a *webApp) resumeTarget(w http.ResponseWriter, r *http.Request, id int64) {
 	err := a.store.ResumeTarget(id)
 	if err == nil {
-		a.cfg.Cluster.requestSync()
+		a.cfg.cluster().requestSync()
 	}
 	var t TargetCfg
 	a.store.db.QueryRow(`SELECT id, uid, name FROM targets WHERE id=?`, id).Scan(&t.ID, &t.UID, &t.Name)

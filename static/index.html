@@ -523,6 +523,17 @@
             <tbody id="clNodeRows"></tbody>
           </table>
         </div>
+        <div id="clSetup" hidden style="margin-top:12px">
+          <button class="btn primary" type="button" id="clLeaderBtn" data-i18n="clMakeLeader">Make this host the leader</button>
+          <h3 style="margin-top:16px" data-i18n="clJoinTitle">Join an existing leader</h3>
+          <form class="edit" id="clJoinForm" autocomplete="off">
+            <input class="field mono" id="jLeader" type="url" required data-i18n-ph="phLeader" aria-label="Leader">
+            <input class="field mono" id="jCode" required data-i18n-ph="phCode" aria-label="Join code">
+            <input class="field" id="jName" maxlength="64" data-i18n-ph="phNode" aria-label="Node name">
+            <button class="btn primary" type="submit" data-i18n="clJoinBtn">Join</button>
+          </form>
+          <span class="err" id="clSetupErr" role="alert"></span>
+        </div>
         <form class="edit" id="codeForm" autocomplete="off" hidden>
           <label for="cTTL" data-i18n="codeTTL">Valid for</label>
           <select class="field" id="cTTL"><option value="15">15 min</option><option value="60">1 h</option><option value="1440">24 h</option></select>
@@ -534,6 +545,8 @@
         <div class="code-out" id="codeOut" hidden>
           <p class="hint" id="codeOnce"></p>
           <pre class="mono" id="codeCmd"></pre>
+          <p class="hint" id="codeWebHint"></p>
+          <pre class="mono" id="codeWeb"></pre>
         </div>
       </div>
     </section>
@@ -592,6 +605,7 @@ const DICT = {
     clRevision: '配置版本', clNodes: '节点', clNodesOf: '{0} / {1}（含主节点）', clLeader: '主节点', clName: '节点名',
     clApplied: '已应用版本', clSync: '最近同步', clError: '同步错误', never: '从未', ago: '{0} 前',
     clHintStandalone: '单机模式。以 --leader 启动即成为集群主节点，其他实例通过 --join 加入。详见 docs/CLUSTER.md。',
+    clSetupHint: "单机模式。可在此把本机设为主节点，或用加入码加入已有主节点。命令行方式见 docs/CLUSTER.md。", clMakeLeader: "设为主节点", confirmLeader: "把本机设为集群主节点？重启后仍保持主节点角色。", clJoinTitle: "加入已有主节点", phLeader: "主节点地址，例如 https://leader:8518", phCode: "加入码", phNode: "本机名称（可选）", clJoinBtn: "加入", codeWeb: "或在待加入主机的网页里：设置 → 集群 → 加入已有主节点，填入本页地址和加入码：",
     clHintLeader: '未注册时，集群上限为 {0} 个节点（含主节点）。第 {1} 个节点的加入请求将被拒绝，已加入的节点不受影响。',
     clHintFollower: '同步目标仅可在本机暂停，不可修改。退出集群：fogping --leave=keep（转为本机目标）或 --leave=stop（停止探测）。',
     colNode: '节点', colVersion: '版本', colSeen: '最近联系', colConfig: '配置', upToDate: '最新', behind: '落后 · 版本 {0}',
@@ -659,6 +673,7 @@ const DICT = {
     clRevision: '設定リビジョン', clNodes: 'ノード', clNodesOf: '{0} / {1}（リーダーを含む）', clLeader: 'リーダー', clName: 'ノード名',
     clApplied: '適用済みリビジョン', clSync: '最終同期', clError: '同期エラー', never: 'なし', ago: '{0} 前',
     clHintStandalone: '単独で動いています。--leader で起動するとクラスターのリーダーになり、他の fogping は --join で参加します。詳しくは docs/CLUSTER.md。',
+    clSetupHint: "単独で動いています。ここでこのホストをリーダーにするか、参加コードで既存のリーダーに参加できます。コマンドでの方法は docs/CLUSTER.md。", clMakeLeader: "このホストをリーダーにする", confirmLeader: "このホストをクラスターのリーダーにしますか？再起動後もリーダーのままです。", clJoinTitle: "既存のリーダーに参加", phLeader: "リーダーのアドレス（例 https://leader:8518）", phCode: "参加コード", phNode: "このホストの名前（任意）", clJoinBtn: "参加", codeWeb: "または参加するホストの Web 画面で：設定 → クラスター → 既存のリーダーに参加。このページのアドレスと参加コードを入力：",
     clHintLeader: '登録なしのクラスターは {0} ノード（リーダーを含む）までです。{1} 台目の参加は断られ、参加済みのノードには影響しません。',
     clHintFollower: '同期されたターゲットはこのホストで止められますが、変更はできません。離脱：fogping --leave=keep（このホストのターゲットにする）か --leave=stop（計測を止める）。',
     colNode: 'ノード', colVersion: 'バージョン', colSeen: '最終接続', colConfig: '設定', upToDate: '最新', behind: '遅れ · リビジョン {0}',
@@ -726,6 +741,7 @@ const DICT = {
     clRevision: 'Configuration revision', clNodes: 'Nodes', clNodesOf: '{0} / {1} (leader included)', clLeader: 'Leader', clName: 'Node name',
     clApplied: 'Applied revision', clSync: 'Last sync', clError: 'Sync error', never: 'never', ago: '{0} ago',
     clHintStandalone: 'Standalone. Start with --leader to lead a cluster; other instances join with --join. See docs/CLUSTER.md.',
+    clSetupHint: "Standalone. Make this host the leader here, or join an existing leader with a join code. The command-line way is in docs/CLUSTER.md.", clMakeLeader: "Make this host the leader", confirmLeader: "Make this host the cluster leader? It stays the leader after restarts.", clJoinTitle: "Join an existing leader", phLeader: "Leader address, e.g. https://leader:8518", phCode: "Join code", phNode: "This host's name (optional)", clJoinBtn: "Join", codeWeb: "Or in the joining host's web UI: Settings → Cluster → Join an existing leader, with this page's address and the code:",
     clHintLeader: 'Unregistered clusters are limited to {0} nodes, the leader included. A join as node {1} is refused; nodes already joined are unaffected.',
     clHintFollower: 'Synced targets can be paused here but not changed. To leave: fogping --leave=keep (they become local targets) or --leave=stop (they stop being probed).',
     colNode: 'Node', colVersion: 'Version', colSeen: 'Last seen', colConfig: 'Configuration', upToDate: 'up to date', behind: 'behind · revision {0}',
@@ -793,6 +809,7 @@ const DICT = {
     clRevision: 'Revisión de configuración', clNodes: 'Nodos', clNodesOf: '{0} / {1} (líder incluido)', clLeader: 'Líder', clName: 'Nombre del nodo',
     clApplied: 'Revisión aplicada', clSync: 'Última sincronización', clError: 'Error de sincronización', never: 'nunca', ago: 'hace {0}',
     clHintStandalone: 'Independiente. Arranca con --leader para liderar un clúster; otras instancias se unen con --join. Ver docs/CLUSTER.md.',
+    clSetupHint: "Independiente. Convierte este equipo en líder aquí, o únete a un líder existente con un código de unión. La vía por línea de comandos está en docs/CLUSTER.md.", clMakeLeader: "Convertir este equipo en líder", confirmLeader: "¿Convertir este equipo en líder del clúster? Seguirá siéndolo tras reiniciar.", clJoinTitle: "Unirse a un líder existente", phLeader: "Dirección del líder, p. ej. https://leader:8518", phCode: "Código de unión", phNode: "Nombre de este equipo (opcional)", clJoinBtn: "Unirse", codeWeb: "O en la interfaz web del equipo que se une: Ajustes → Clúster → Unirse a un líder existente, con la dirección de esta página y el código:",
     clHintLeader: 'Los clústeres sin registrar están limitados a {0} nodos, líder incluido. Una unión como nodo {1} se rechaza; los nodos ya unidos no se ven afectados.',
     clHintFollower: 'Los objetivos sincronizados se pueden pausar aquí, pero no cambiar. Para salir: fogping --leave=keep (se vuelven locales) o --leave=stop (dejan de sondearse).',
     colNode: 'Nodo', colVersion: 'Versión', colSeen: 'Visto por última vez', colConfig: 'Configuración', upToDate: 'al día', behind: 'atrasado · revisión {0}',
@@ -860,6 +877,7 @@ const DICT = {
     clRevision: 'مراجعة الإعدادات', clNodes: 'العقد', clNodesOf: '{0} / {1} (شاملًا القائد)', clLeader: 'القائد', clName: 'اسم العقدة',
     clApplied: 'المراجعة المطبَّقة', clSync: 'آخر مزامنة', clError: 'خطأ مزامنة', never: 'أبدًا', ago: 'قبل {0}',
     clHintStandalone: 'مستقل. شغّل مع --leader لقيادة مجموعة؛ والنسخ الأخرى تنضم بـ --join. انظر docs/CLUSTER.md.',
+    clSetupHint: "مستقل. اجعل هذا المضيف قائدًا هنا، أو انضم إلى قائد موجود برمز انضمام. طريقة سطر الأوامر في docs/CLUSTER.md.", clMakeLeader: "اجعل هذا المضيف القائد", confirmLeader: "جعل هذا المضيف قائد المجموعة؟ يبقى قائدًا بعد إعادة التشغيل.", clJoinTitle: "الانضمام إلى قائد موجود", phLeader: "عنوان القائد، مثل https://leader:8518", phCode: "رمز الانضمام", phNode: "اسم هذا المضيف (اختياري)", clJoinBtn: "انضمام", codeWeb: "أو من واجهة الويب للمضيف المنضم: الإعدادات ← المجموعة ← الانضمام إلى قائد موجود، بعنوان هذه الصفحة والرمز:",
     clHintLeader: 'المجموعات غير المسجّلة محدودة بـ {0} عقدة شاملًا القائد. الانضمام كعقدة {1} يُرفض؛ والعقد المنضمّة أصلًا لا تتأثر.',
     clHintFollower: 'الأهداف المتزامَنة يمكن إيقافها هنا مؤقتًا لا تغييرها. للمغادرة: fogping --leave=keep (تصبح أهدافًا محلية) أو --leave=stop (يتوقف قياسها).',
     colNode: 'العقدة', colVersion: 'الإصدار', colSeen: 'آخر ظهور', colConfig: 'الإعدادات', upToDate: 'محدَّث', behind: 'متأخر · المراجعة {0}',
@@ -927,6 +945,7 @@ const DICT = {
     clRevision: 'Révision de configuration', clNodes: 'Nœuds', clNodesOf: '{0} / {1} (leader inclus)', clLeader: 'Leader', clName: 'Nom du nœud',
     clApplied: 'Révision appliquée', clSync: 'Dernière synchro', clError: 'Erreur de synchro', never: 'jamais', ago: 'il y a {0}',
     clHintStandalone: 'Autonome. Lancez avec --leader pour mener une grappe ; les autres instances rejoignent avec --join. Voir docs/CLUSTER.md.',
+    clSetupHint: "Autonome. Faites de cet hôte le leader ici, ou rejoignez un leader existant avec un code d’accès. La voie en ligne de commande est dans docs/CLUSTER.md.", clMakeLeader: "Faire de cet hôte le leader", confirmLeader: "Faire de cet hôte le leader de la grappe ? Il le reste après un redémarrage.", clJoinTitle: "Rejoindre un leader existant", phLeader: "Adresse du leader, par ex. https://leader:8518", phCode: "Code d’accès", phNode: "Nom de cet hôte (facultatif)", clJoinBtn: "Rejoindre", codeWeb: "Ou dans l’interface web de l’hôte qui rejoint : Réglages → Grappe → Rejoindre un leader existant, avec l’adresse de cette page et le code :",
     clHintLeader: 'Les grappes non enregistrées sont limitées à {0} nœuds, leader inclus. Une arrivée comme nœud {1} est refusée ; les nœuds déjà présents ne sont pas touchés.',
     clHintFollower: 'Les cibles synchronisées peuvent être mises en pause ici, pas modifiées. Pour partir : fogping --leave=keep (elles deviennent locales) ou --leave=stop (leur mesure s’arrête).',
     colNode: 'Nœud', colVersion: 'Version', colSeen: 'Vu pour la dernière fois', colConfig: 'Configuration', upToDate: 'à jour', behind: 'en retard · révision {0}',
@@ -994,6 +1013,7 @@ const DICT = {
     clRevision: 'Ревизия конфигурации', clNodes: 'Узлы', clNodesOf: '{0} / {1} (с ведущим)', clLeader: 'Ведущий', clName: 'Имя узла',
     clApplied: 'Применённая ревизия', clSync: 'Посл. синхронизация', clError: 'Ошибка синхронизации', never: 'никогда', ago: '{0} назад',
     clHintStandalone: 'Один. Запустите с --leader, чтобы вести кластер; другие экземпляры присоединяются через --join. См. docs/CLUSTER.md.',
+    clSetupHint: "Один. Сделайте этот хост ведущим здесь или присоединитесь к существующему ведущему по коду. Способ через командную строку — в docs/CLUSTER.md.", clMakeLeader: "Сделать этот хост ведущим", confirmLeader: "Сделать этот хост ведущим кластера? Он останется ведущим после перезапуска.", clJoinTitle: "Присоединиться к ведущему", phLeader: "Адрес ведущего, например https://leader:8518", phCode: "Код присоединения", phNode: "Имя этого хоста (необязательно)", clJoinBtn: "Присоединиться", codeWeb: "Или в веб-интерфейсе присоединяющегося хоста: Настройки → Кластер → Присоединиться к ведущему, с адресом этой страницы и кодом:",
     clHintLeader: 'Без регистрации кластер ограничен {0} узлами, включая ведущего. Присоединение узлом {1} будет отклонено; уже присоединившиеся не затронуты.',
     clHintFollower: 'Синхронизированные цели здесь можно приостановить, но не изменить. Чтобы выйти: fogping --leave=keep (станут локальными) или --leave=stop (проверка прекратится).',
     colNode: 'Узел', colVersion: 'Версия', colSeen: 'Видели', colConfig: 'Конфигурация', upToDate: 'актуальна', behind: 'отстаёт · ревизия {0}',
@@ -1943,7 +1963,10 @@ function renderCluster() {
     if (st.last_error) kv(T('clError'), st.last_error, 'err');
     hint = T('clHintFollower');
   }
+  const standalone = role === 'standalone';
+  if (standalone && info.editable) hint = T('clSetupHint');
   $('clHint').textContent = hint;
+  $('clSetup').hidden = !(standalone && info.editable);
   $('codeForm').hidden = !(leader && info.editable);
 }
 async function revokeNode(n) {
@@ -1959,8 +1982,25 @@ $('codeForm').addEventListener('submit', async e => {
     const r = await sendJSON('POST', '/api/cluster/join-codes', { ttl_minutes: +$('cTTL').value, uses: +$('cUses').value || 1 });
     $('codeOnce').textContent = T('codeOnce', fullTime(r.expires_at), r.uses);
     $('codeCmd').textContent = `FOGPING_JOIN_CODE='${r.code}' ./fogping --join=${location.origin} --node-name=NAME`;
+    $('codeWebHint').textContent = T('codeWeb');
+    $('codeWeb').textContent = `${location.origin}\n${r.code}`;
     $('codeOut').hidden = false;
   } catch (err) { $('codeErr').textContent = err.message; }
+});
+$('clLeaderBtn').addEventListener('click', async () => {
+  $('clSetupErr').textContent = '';
+  if (!confirm(T('confirmLeader'))) return;
+  try { await sendJSON('POST', '/api/cluster/leader', {}); await loadCluster(); renderCluster(); }
+  catch (err) { $('clSetupErr').textContent = err.message; }
+});
+$('clJoinForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  $('clSetupErr').textContent = '';
+  try {
+    await sendJSON('POST', '/api/cluster/follow', { leader: $('jLeader').value.trim(), code: $('jCode').value.trim(), node_name: $('jName').value.trim() });
+    $('jCode').value = '';
+    await loadCluster(); renderCluster();
+  } catch (err) { $('clSetupErr').textContent = err.message; }
 });
 async function loadCluster() {
   try { cluster = await getJSON('/api/cluster'); } catch (e) { /* keep the last known */ }

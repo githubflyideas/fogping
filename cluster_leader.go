@@ -265,7 +265,7 @@ const (
 )
 
 func (a *webApp) leaderOnly(w http.ResponseWriter) bool {
-	if a.cfg.Cluster == nil || a.cfg.Cluster.Role != roleLeader {
+	if a.cfg.cluster() == nil || a.cfg.cluster().Role != roleLeader {
 		jsonErr(w, http.StatusNotFound, "this fogping is not a cluster leader (start it with --leader)")
 		return false
 	}
@@ -299,7 +299,7 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 	token := newNodeToken()
 	var id int64
 	now := time.Now()
-	err = a.cfg.Cluster.codes.use(body.Code, now, func() error {
+	err = a.cfg.cluster().codes.use(body.Code, now, func() error {
 		var err error
 		id, err = a.store.addNode(name, sha256Hex(token), now, a.cfg.Reg.nodeLimit(now))
 		return err
@@ -397,7 +397,7 @@ func (a *webApp) createJoinCode(w http.ResponseWriter, r *http.Request, _ int64)
 		jsonErr(w, http.StatusBadRequest, fmt.Sprintf("uses must be 1 to %d", joinCodeUsesMax))
 		return
 	}
-	code, exp := a.cfg.Cluster.codes.issue(ttl, uses, time.Now())
+	code, exp := a.cfg.cluster().codes.issue(ttl, uses, time.Now())
 	log.Printf("cluster: join code created (%d use(s), expires %s)", uses, exp.Format(time.RFC3339))
 	writeJSON(w, map[string]any{"code": code, "expires_at": exp.Unix(), "uses": uses})
 }

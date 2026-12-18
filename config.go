@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 )
@@ -14,12 +16,16 @@ type Config struct {
 	Listen        string
 	DataDir       string
 	Probe         ProbeCfg
-	HotDays       int           // full samples kept this long
-	RetentionDays int           // downsampled data kept this long
-	Editable      bool          // --edit: web UI may create/update/delete targets
-	StatsToken    string        // non-empty turns on GET /api/stats (stats.go)
-	Cluster       *Cluster      // nil: standalone; otherwise leader or follower (cluster.go)
-	Reg           *Registration // the installed registration key, if any (license.go)
+	HotDays       int             // full samples kept this long
+	RetentionDays int             // downsampled data kept this long
+	Editable      bool            // --edit: web UI may create/update/delete targets
+	StatsToken    string          // non-empty turns on GET /api/stats (stats.go)
+	Cluster       *Cluster        // nil: standalone; otherwise leader or follower (cluster.go)
+	Reg           *Registration   // the installed registration key, if any (license.go)
+	Stop          <-chan struct{} // closed at shutdown; ends loops started at run time
+
+	live   atomic.Pointer[Cluster] // a role chosen in the web UI (cluster_web.go)
+	roleMu sync.Mutex              // one role change at a time
 }
 
 func defaultConfig() *Config {

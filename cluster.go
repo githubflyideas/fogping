@@ -342,7 +342,7 @@ func (c *Cluster) snapshot() followerStatus {
 // handleCluster is GET /api/cluster: this node's role and, per role, what
 // there is to see.
 func (a *webApp) handleCluster(w http.ResponseWriter, r *http.Request) {
-	c := a.cfg.Cluster
+	c := a.cfg.cluster()
 	if c == nil {
 		writeJSON(w, map[string]any{"role": "standalone"})
 		return
@@ -391,7 +391,7 @@ func setupCluster(dir string, leader bool, join, nodeName, code string) (*Cluste
 	switch {
 	case leader && (join != "" || member):
 		return nil, errors.New("--leader on a host that follows a leader: a node is one or the other (fogping --leave=keep first)")
-	case leader:
+	case leader || (hasLeaderMarker(dir) && join == "" && !member):
 		return newLeader(), nil
 	case join != "":
 		if nodeName == "" {

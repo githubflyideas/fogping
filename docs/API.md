@@ -77,6 +77,8 @@ These are enforced by tests (`api_test.go`): code that breaks one does not pass 
 | GET | /api/sites | session | Local host plus reporting followers (standalone returns only this host). |
 | GET | /api/summary | session | Every target's status and dashboard row in one call, worst first: `?window=4h` (1m to 24h), optional `?node=ID` for a reporting follower. See below. |
 | GET | /api/cluster | session | This node's role (`standalone`, `leader`, `follower`) and, per role, the nodes or the sync status. See "Clusters" below. |
+| POST | /api/cluster/leader | session, `--edit` | Standalone host: become the cluster leader, now and at every later start (a `cluster-leader` file in the data directory). `409` when already in a cluster. |
+| POST | /api/cluster/follow | session, `--edit` | Standalone host: join a leader. Body `{"leader": "https://leader:8518", "code": "…", "node_name": "…"}` (`node_name` optional, default the host name). Starts following at once; `409` when already in a cluster. |
 | POST | /api/cluster/join-codes | session, `--edit` | Leader: make a join code. Body (optional) `{"ttl_minutes": 15, "uses": 1}`. |
 | POST | /api/cluster/join | join code | Leader: admit a follower. Body `{"code", "node_name"}`; returns the node's token once. `fogping --join` calls it. |
 | GET | /api/cluster/config | node token | Leader: the configuration a follower pulls, with an `ETag` (`304` when unchanged). |

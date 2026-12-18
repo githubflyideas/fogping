@@ -17,6 +17,18 @@ The coupling is loose on purpose:
 - Every follower probes every target of the leader. There is no assignment of
   targets to nodes; a follower that should not probe one stops it locally.
 
+## From the web UI
+
+With `--edit`, a standalone host's **Settings → Cluster** offers both steps:
+
+- **Make this host the leader.** It leads at once and at every later start
+  (fogping writes a `cluster-leader` file in the data directory; delete it to
+  stop leading).
+- **Join an existing leader**: the leader's address, a join code made on the
+  leader, and optionally a name. The host follows at once, as `--join` would.
+
+The command-line way below does the same.
+
 ## Starting a leader
 
 ```sh
