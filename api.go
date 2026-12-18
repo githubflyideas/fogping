@@ -90,6 +90,10 @@ type apiWriter struct {
 	body   bytes.Buffer // what the handler wrote while held
 }
 
+// Unwrap lets http.ResponseController reach the connection (read deadlines,
+// flushes) through this wrapper.
+func (a *apiWriter) Unwrap() http.ResponseWriter { return a.ResponseWriter }
+
 func (a *apiWriter) WriteHeader(status int) {
 	if a.status != 0 {
 		return

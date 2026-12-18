@@ -204,7 +204,7 @@ func (a *webApp) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// The body is read before the address's one login slot (begin) is taken, and
 	// under a short deadline: a client that sends it slowly must not hold the
 	// slot, and with it everyone behind the same address, while it dawdles.
-	http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(loginBodyWait))
 	var body struct{ User, Pass string }
 	readErr := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body)
 	key := loginClientKey(r)
@@ -580,3 +580,6 @@ func rangeParams(w http.ResponseWriter, q url.Values) (from, to int64, ok bool) 
 	}
 	return from, to, true
 }
+
+// loginBodyWait bounds how long a login body may take to arrive.
+var loginBodyWait = 10 * time.Second

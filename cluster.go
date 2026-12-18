@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -118,7 +119,8 @@ func newFollower(f clusterFile) *Cluster {
 		Role: roleFollower, file: f, syncNow: make(chan struct{}, 1), quit: make(chan struct{}),
 		status: followerStatus{Conflicts: []syncConflict{}, Skipped: []syncSkip{}},
 		client: &http.Client{
-			Timeout: 15 * time.Second,
+			Timeout:   15 * time.Second,
+			Transport: clusterTransport(),
 			// A token must only ever go to the leader it was issued by.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
@@ -491,4 +493,16 @@ func leaveCmd(dir, how string) error {
 	}
 	fmt.Printf("left the cluster of %s; %d synced target(s) %s. Ask the leader's admin to revoke node %q.\n", f.Leader, n, verb, f.NodeName)
 	return nil
+}
+
+// clusterTransport dials the leader through guardConnect, so public-only mode
+// also covers joining, syncing and reporting (the check runs on the address
+// actually connected to), and ignores proxy variables, which would carry the
+// node token to a host other than the leader.
+func clusterTransport() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: guardConnect}).DialContext
+	t.MaxResponseHeaderBytes = 64 << 10
+	return t
 }

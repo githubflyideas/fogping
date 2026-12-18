@@ -298,3 +298,48 @@ func TestLoginPageLanguages(t *testing.T) {
 		t.Error("Arabic must set dir=rtl")
 	}
 }
+
+// Middleware wrappers must let http.ResponseController reach the connection,
+// or deadlines set by a handler silently do nothing.
+func TestAPIWriterUnwraps(t *testing.T) {
+	rec := httptest.NewRecorder()
+	if err := http.NewResponseController(&apiWriter{ResponseWriter: rec}).Flush(); err != nil {
+		t.Fatalf("ResponseController through apiWriter: %v", err)
+	}
+}
+
+// A login body sent one byte at a time is cut off at the login deadline, not
+// at the server's longer read timeout.
+func TestLoginTrickleCutAtLoginDeadline(t *testing.T) {
+	old := loginBodyWait
+	loginBodyWait = 300 * time.Millisecond
+	t.Cleanup(func() { loginBodyWait = old })
+	ts := httptest.NewServer(authTestMux(t))
+	defer ts.Close()
+	conn, err := net.Dial("tcp", strings.TrimPrefix(ts.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprint(conn, "POST /api/login HTTP/1.1\r\nHost: fp.local\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{")
+	start := time.Now()
+	buf := make([]byte, 1)
+	for time.Since(start) < 5*time.Second {
+		conn.SetWriteDeadline(time.Now().Add(time.Second))
+		if _, err := conn.Write([]byte(" ")); err != nil {
+			break
+		}
+		conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		if n, err := conn.Read(buf); n > 0 || (err != nil && !isTimeout(err)) {
+			break
+		}
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("a trickling login body held the connection for %v", d)
+	}
+}
+
+func isTimeout(err error) bool {
+	ne, ok := err.(net.Error)
+	return ok && ne.Timeout()
+}

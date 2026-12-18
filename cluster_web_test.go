@@ -123,3 +123,21 @@ func TestLeaveFromTheWebUI(t *testing.T) {
 		t.Fatalf("--leader host stopped leading from the web: %d", w.Code)
 	}
 }
+
+// In public-only mode the web UI cannot aim the join request at this machine,
+// the local network or a metadata address.
+func TestFollowFromTheWebUIRespectsPublicOnly(t *testing.T) {
+	withPublicOnly(t, true)
+	hits := 0
+	inner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusTeapot)
+		w.Write([]byte(`{"error":"INTERNAL_REACHED"}`))
+	}))
+	defer inner.Close()
+	h, _ := standaloneMux(t)
+	w := post(h, "/api/cluster/follow", `{"leader":"`+inner.URL+`","code":"x"}`)
+	if w.Code == http.StatusOK || hits != 0 || strings.Contains(w.Body.String(), "INTERNAL_REACHED") {
+		t.Fatalf("public-only join reached loopback: %d %s (hits %d)", w.Code, w.Body, hits)
+	}
+}
