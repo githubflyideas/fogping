@@ -68,6 +68,9 @@ func TestAllowHostLetsAProxyNameThrough(t *testing.T) {
 // remembers every node it admitted, not only the last.
 func TestJoinRetryNeverTakesOverALiveNode(t *testing.T) {
 	h := newClusterHarness(t)
+	if _, err := h.reg.install(goldenLicense, time.Now()); err != nil { // 10 nodes: room for every step
+		t.Fatal(err)
+	}
 	type joined struct {
 		NodeID int64  `json:"node_id"`
 		Token  string `json:"token"`
@@ -102,8 +105,6 @@ func TestJoinRetryNeverTakesOverALiveNode(t *testing.T) {
 		t.Error("the live node's token was replaced")
 	}
 
-	h.leader.revokeNode(a.NodeID) // free-tier room for the next steps
-
 	// Multi-use code: a live same-name node is a name clash.
 	multi := h.code(t, `{"uses":5,"ttl_minutes":10}`)
 	st, b := join(multi, "n2")
@@ -117,8 +118,6 @@ func TestJoinRetryNeverTakesOverALiveNode(t *testing.T) {
 		t.Error("n2's token was replaced")
 	}
 
-	h.leader.revokeNode(b.NodeID)
-
 	// Lost replies for two nodes of one code: both retries work.
 	st, c := join(multi, "n3")
 	st2, _ := join(multi, "n4")
@@ -129,8 +128,6 @@ func TestJoinRetryNeverTakesOverALiveNode(t *testing.T) {
 	if st != 200 || c2.NodeID != c.NodeID || pull(c2.Token) != 200 || pull(c.Token) == 200 {
 		t.Errorf("n3 retry: %d %+v (first %+v)", st, c2, c)
 	}
-
-	h.leader.revokeNode(c.NodeID)
 
 	// Revoked before it ever pulled: a replay gets no token.
 	st, d := join(multi, "n5")
