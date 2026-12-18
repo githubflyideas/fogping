@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/githubflyideas/fogping/blob/main/SECURITY.md
+    about: Report it privately as SECURITY.md describes, not as a public issue.
+  - name: Guide and troubleshooting
+    url: https://github.com/githubflyideas/fogping/blob/main/docs/GUIDE.md
+    about: Install, systemd, reverse proxy, ICMP permissions, backups.

@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in fogping does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. Please check the [troubleshooting guide](https://github.com/githubflyideas/fogping/blob/main/docs/GUIDE.md#troubleshooting) first.
+        For a security problem, do not open an issue: follow [SECURITY.md](https://github.com/githubflyideas/fogping/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: fogping version
+      description: The first line fogping prints at start (`fogping X.Y.Z up · …`).
+      placeholder: "1.8.11"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run it?
+      options:
+        - Release binary
+        - Docker image built from source
+        - Built from source (go build)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and architecture
+      placeholder: "Debian 12, x86-64"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a probe problem, say the target type (PING, TCP, HTTP, plugin) and whether the host can reach it with ping/curl.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ./fogping --edit user=admin passwd=…
+        2. Add a TCP target …
+        3. …
+  - type: textarea
+    id: log
+    attributes:
+      label: Log output
+      description: The lines fogping printed around the problem. Remove passwords, tokens and join codes first.
+      render: text
