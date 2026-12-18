@@ -56,6 +56,16 @@ var (
 type joinCodes struct {
 	mu    sync.Mutex
 	codes map[string]*joinCode // by SHA-256 of the code
+	// spent remembers a code that admitted a node, briefly: if the reply
+	// carrying the token was lost, the same code and name retry and get a
+	// fresh token for the same node instead of a ghost row eating quota.
+	spent map[string]spentJoin
+}
+
+type spentJoin struct {
+	name    string
+	nodeID  int64
+	expires time.Time
 }
 
 type joinCode struct {
@@ -63,7 +73,9 @@ type joinCode struct {
 	left    int
 }
 
-func newJoinCodes() *joinCodes { return &joinCodes{codes: map[string]*joinCode{}} }
+func newJoinCodes() *joinCodes {
+	return &joinCodes{codes: map[string]*joinCode{}, spent: map[string]spentJoin{}}
+}
 
 // issue makes a code. It is returned once and never logged or stored.
 func (j *joinCodes) issue(ttl time.Duration, uses int, now time.Time) (string, time.Time) {
@@ -83,18 +95,28 @@ func (j *joinCodes) issue(ttl time.Duration, uses int, now time.Time) (string, t
 // use spends one use of code if it is valid, but only when admit succeeds:
 // a join refused for its name or for the node limit leaves the code intact.
 // The lock covers admit, so a one-use code admits exactly one node.
-func (j *joinCodes) use(code string, now time.Time, admit func() error) error {
+func (j *joinCodes) use(code string, name string, now time.Time, admit func() (int64, error), reissue func(id int64) error) (int64, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	c, ok := j.codes[sha256Hex(strings.ToLower(strings.TrimSpace(code)))]
-	if !ok || c.left <= 0 || now.After(c.expires) {
-		return errBadCode
+	h := sha256Hex(strings.ToLower(strings.TrimSpace(code)))
+	if sp, ok := j.spent[h]; ok && sp.name == name && now.Before(sp.expires) {
+		// Lost-reply retry: same code, same name, same node, fresh token.
+		if err := reissue(sp.nodeID); err != nil {
+			return 0, err
+		}
+		return sp.nodeID, nil
 	}
-	if err := admit(); err != nil {
-		return err
+	c, ok := j.codes[h]
+	if !ok || c.left <= 0 || now.After(c.expires) {
+		return 0, errBadCode
+	}
+	id, err := admit()
+	if err != nil {
+		return 0, err
 	}
 	c.left--
-	return nil
+	j.spent[h] = spentJoin{name: name, nodeID: id, expires: c.expires}
+	return id, nil
 }
 
 func sha256Hex(s string) string {
@@ -320,9 +342,10 @@ func (a *webApp) handleJoin(w http.ResponseWriter, r *http.Request) {
 	token := newNodeToken()
 	var id int64
 	now := time.Now()
-	err = c.codes.use(body.Code, now, func() error {
-		var err error
-		id, err = a.store.addNode(name, sha256Hex(token), now, a.cfg.Reg.nodeLimit(now))
+	id, err = c.codes.use(body.Code, name, now, func() (int64, error) {
+		return a.store.addNode(name, sha256Hex(token), now, a.cfg.Reg.nodeLimit(now))
+	}, func(nodeID int64) error {
+		_, err := a.store.db.Exec(`UPDATE cluster_nodes SET token_sha256 = ? WHERE id = ? AND revoked = 0`, sha256Hex(token), nodeID)
 		return err
 	})
 	settled = true
@@ -356,18 +379,9 @@ func (a *webApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.leaderOnly(w); !ok {
 		return
 	}
-	key := loginClientKey(r)
-	if wait, allowed := a.configThrottle.begin(key); !allowed {
-		w.Header().Set("Retry-After", retryAfter(wait))
-		jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
-		return
-	}
-	settled := false
-	defer func() {
-		if !settled {
-			a.configThrottle.release(key)
-		}
-	}()
+	// Token first: a valid 256-bit node token is never locked out by bad
+	// guesses from the same address (shared NAT, a revoked node retrying).
+	// The address lock only counts bad tokens.
 	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	var node clusterNode
 	ok := false
@@ -375,21 +389,24 @@ func (a *webApp) handleConfig(w http.ResponseWriter, r *http.Request) {
 		node, ok = a.store.nodeByToken(tok)
 	}
 	if !ok {
-		settled = true
+		key := loginClientKey(r)
+		if wait, allowed := a.configThrottle.begin(key); !allowed {
+			w.Header().Set("Retry-After", retryAfter(wait))
+			jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
+			return
+		}
 		if lock := a.configThrottle.fail(key); lock > 0 {
 			log.Printf("cluster: bad node token from %s; address locked for %v", r.RemoteAddr, lock)
 		}
 		jsonErr(w, http.StatusUnauthorized, "node token is not valid (revoked, or never issued here)")
 		return
 	}
-	settled = true
-	a.configThrottle.success(key)
 	applied, _ := strconv.ParseInt(r.Header.Get(hdrAppliedRevision), 10, 64)
 	ver := r.Header.Get(hdrVersion)
 	if len(ver) > 40 {
 		ver = ver[:40]
 	}
-	a.store.touchNode(node.ID, applied, ver, r.RemoteAddr, time.Now())
+	a.store.touchNode(node.ID, applied, ver, clientHost(r), time.Now())
 	cfg, err := a.store.leaderConfig()
 	if err != nil {
 		internalErr(w, err)

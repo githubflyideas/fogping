@@ -16,13 +16,14 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 // Follower reporting and multi-site read endpoints.
 //
 // A follower pushes its unreported rounds (rounds.reported = 0) every 20s,
-// together with a complete snapshot of its active targets. The snapshot
+// together with a complete snapshot of its targets (stopped ones marked inactive). The snapshot
 // doubles as a heartbeat and propagates target deletions. The leader stores
 // follower data in node_targets / node_rounds and serves it through
 // /api/sites, /api/summary?node=, /api/series?node= and /api/series/peers.
@@ -51,6 +52,10 @@ type reportTarget struct {
 	Pace        string `json:"pace"`
 	Group       string `json:"group,omitempty"`
 	Origin      string `json:"origin"`
+	// Active is false for a target stopped on the follower: it stays in the
+	// snapshot so the leader keeps its history. Absent means deleted.
+	// Pointers distinguish old followers (no field, treat as active).
+	Active *bool `json:"active,omitempty"`
 }
 
 var errNodeRevoked = errors.New("node has been revoked")
@@ -255,8 +260,9 @@ const reportDroppedKey = "cluster_report_dropped"
 // reported to the leader in the payload instead of dropped silently.
 func (s *Store) collectReportBatch(floor int64, limit int) (reportPayload, []reportKey, error) {
 	out := reportPayload{Protocol: clusterProtocol, Targets: []reportTarget{}, TargetsComplete: true, Rounds: []reportRound{}}
-	// Rounds of stopped/deleted targets are not reported; the snapshot
-	// deletion on the leader covers their history there.
+	// Rounds of stopped/deleted targets are not reported. Stopped targets
+	// stay in the snapshot (active=false) so the leader keeps their history;
+	// only deleted targets vanish, and only those lose history there.
 	if _, err := s.db.Exec(`UPDATE rounds SET reported = 1 WHERE reported = 0
 		AND target_id IN (SELECT id FROM targets WHERE active = 0 OR uid = '')`); err != nil {
 		return out, nil, err
@@ -278,17 +284,19 @@ func (s *Store) collectReportBatch(floor int64, limit int) (reportPayload, []rep
 	defer tx.Rollback()
 
 	trows, err := tx.Query(`
-		SELECT uid, name, type, host, port, interval_sec, pace, grp, origin
-		  FROM targets WHERE active = 1 AND uid != '' ORDER BY id`)
+		SELECT uid, name, type, host, port, interval_sec, pace, grp, origin, active
+		  FROM targets WHERE (active = 1 OR stopped = 1) AND uid != '' ORDER BY id`)
 	if err != nil {
 		return out, nil, err
 	}
 	for trows.Next() {
 		var rt reportTarget
-		if err := trows.Scan(&rt.UID, &rt.Name, &rt.Type, &rt.Host, &rt.Port, &rt.IntervalSec, &rt.Pace, &rt.Group, &rt.Origin); err != nil {
+		var act bool
+		if err := trows.Scan(&rt.UID, &rt.Name, &rt.Type, &rt.Host, &rt.Port, &rt.IntervalSec, &rt.Pace, &rt.Group, &rt.Origin, &act); err != nil {
 			trows.Close()
 			return out, nil, err
 		}
+		rt.Active = &act
 		out.Targets = append(out.Targets, rt)
 	}
 	if err := trows.Err(); err != nil {
@@ -443,8 +451,8 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 	}
 
 	tStmt, err := tx.Prepare(`
-		INSERT INTO node_targets(node_id, uid, name, type, host, port, interval_sec, pace, grp, origin, last_t)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO node_targets(node_id, uid, name, type, host, port, interval_sec, pace, grp, origin, last_t, active)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(node_id, uid) DO UPDATE SET
 		  name = excluded.name,
 		  type = excluded.type,
@@ -454,25 +462,24 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 		  pace = excluded.pace,
 		  grp = excluded.grp,
 		  origin = excluded.origin,
+		  active = excluded.active,
 		  last_t = CASE WHEN excluded.last_t > node_targets.last_t THEN excluded.last_t ELSE node_targets.last_t END`)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer tStmt.Close()
 
-	maxByUID := map[string]int64{}
-	for _, rr := range p.Rounds {
-		if rr.T > maxByUID[rr.UID] {
-			maxByUID[rr.UID] = rr.T
-		}
-	}
 	known := map[string]bool{}
 	for _, rt := range p.Targets {
 		known[rt.UID] = true
 		if rt.Origin == "" {
 			rt.Origin = originSynced
 		}
-		if _, err := tStmt.Exec(nodeID, rt.UID, rt.Name, rt.Type, rt.Host, rt.Port, rt.IntervalSec, rt.Pace, rt.Group, rt.Origin, maxByUID[rt.UID]); err != nil {
+		act := 1
+		if rt.Active != nil && !*rt.Active {
+			act = 0
+		}
+		if _, err := tStmt.Exec(nodeID, rt.UID, rt.Name, rt.Type, rt.Host, rt.Port, rt.IntervalSec, rt.Pace, rt.Group, rt.Origin, int64(0), act); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -486,9 +493,9 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 	defer rStmt.Close()
 
 	if p.TargetsComplete {
-		// The snapshot is the follower's whole active set: anything the
-		// leader still holds for this node but the snapshot lacks was
-		// deleted or stopped there, so it goes here too, history included.
+		// The snapshot is the follower's whole set, stopped targets
+		// included (active=false): anything it lacks was truly deleted
+		// there, so it goes here too, history included.
 		if len(p.Targets) == 0 {
 			for _, q := range []string{`DELETE FROM node_rounds WHERE node_id = ?`, `DELETE FROM node_rounds_hourly WHERE node_id = ?`} {
 				if _, err := tx.Exec(q, nodeID); err != nil {
@@ -523,6 +530,7 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 		return 0, 0, err
 	}
 	defer archived.Close()
+	maxByUID := map[string]int64{}
 	for _, rr := range p.Rounds {
 		if !known[rr.UID] || rr.T > now.Unix()+reportFutureSkew || rr.T < now.Unix()-reportOldestAge {
 			dropped++
@@ -546,9 +554,17 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 		if _, err := rStmt.Exec(nodeID, rr.UID, rr.T, rr.S, rr.R, packSamples(rr.MS), b, rr.Z, rr.E); err != nil {
 			return 0, 0, err
 		}
+		if rr.T > maxByUID[rr.UID] {
+			maxByUID[rr.UID] = rr.T
+		}
 		accepted++
 	}
 
+	for uid, ts := range maxByUID {
+		if _, err := tx.Exec(`UPDATE node_targets SET last_t = CASE WHEN ? > last_t THEN ? ELSE last_t END WHERE node_id = ? AND uid = ?`, ts, ts, nodeID, uid); err != nil {
+			return 0, 0, err
+		}
+	}
 	unix := now.Unix()
 	if _, err := tx.Exec(`UPDATE cluster_nodes SET last_report_at = ?, last_seen = ? WHERE id = ?`, unix, unix, nodeID); err != nil {
 		return 0, 0, err
@@ -697,10 +713,11 @@ func (s *Store) readNodeRounds(ctx context.Context, nodeID int64, uid string, fr
 }
 
 func (s *Store) ReadNodeRange(ctx context.Context, nodeID int64, uid string, from, to int64) Series {
-	rounds := s.readNodeRounds(ctx, nodeID, uid, from, to)
 	if time.Duration(to-from)*time.Second <= hourlyFrom {
-		return Series{Tier: "raw", Rounds: rounds}
+		return Series{Tier: "raw", Rounds: s.readNodeRounds(ctx, nodeID, uid, from, to)}
 	}
+	// Align down so a straddling leading hour is bucketized whole.
+	rounds := s.readNodeRounds(ctx, nodeID, uid, from/bucketSec*bucketSec, to)
 	// Hours still held raw win over a stored bucket for the same hour.
 	buckets := bucketizeRounds(rounds)
 	if stored := s.readNodeHourly(ctx, nodeID, uid, from, to); len(stored) > 0 {
@@ -826,24 +843,40 @@ func buildNodeSummary(store *Store, nodeID int64, win time.Duration, now time.Ti
 	return out, nil
 }
 
+// nodeRate caps reports per node: a follower reports every 20s plus
+// catch-up batches; 120 a minute is far above that and bounds a stolen
+// token's write rate.
+type nodeRate struct {
+	mu sync.Mutex
+	m  map[int64][]time.Time
+}
+
+func newNodeRate() *nodeRate { return &nodeRate{m: map[int64][]time.Time{}} }
+
+func (n *nodeRate) allow(id int64, now time.Time) bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	cut := now.Add(-time.Minute)
+	ts := n.m[id][:0]
+	for _, t := range n.m[id] {
+		if t.After(cut) {
+			ts = append(ts, t)
+		}
+	}
+	if len(ts) >= 120 {
+		n.m[id] = ts
+		return false
+	}
+	n.m[id] = append(ts, now)
+	return true
+}
+
 // handleReport is POST /api/cluster/report (follower -> leader).
 func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
 	if _, ok := a.leaderOnly(w); !ok {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	key := loginClientKey(r)
-	if wait, allowed := a.reportThrottle.begin(key); !allowed {
-		w.Header().Set("Retry-After", retryAfter(wait))
-		jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
-		return
-	}
-	settled := false
-	defer func() {
-		if !settled {
-			a.reportThrottle.release(key)
-		}
-	}()
 	tok, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	var node clusterNode
 	ok := false
@@ -851,13 +884,21 @@ func (a *webApp) handleReport(w http.ResponseWriter, r *http.Request) {
 		node, ok = a.store.nodeByToken(tok)
 	}
 	if !ok {
-		settled = true
+		key := loginClientKey(r)
+		if wait, allowed := a.reportThrottle.begin(key); !allowed {
+			w.Header().Set("Retry-After", retryAfter(wait))
+			jsonErr(w, http.StatusTooManyRequests, "too many failed attempts, try again later")
+			return
+		}
 		a.reportThrottle.fail(key)
 		jsonErr(w, http.StatusUnauthorized, "node token is not valid (revoked, or never issued here)")
 		return
 	}
-	settled = true
-	a.reportThrottle.success(key)
+	if !a.reportRate.allow(node.ID, time.Now()) {
+		w.Header().Set("Retry-After", "30")
+		jsonErr(w, http.StatusTooManyRequests, "reporting too fast for this node")
+		return
+	}
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
 		jsonErr(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return

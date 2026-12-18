@@ -100,6 +100,12 @@ func validURLHost(h string) bool {
 	if h == "" || len(h) > 253 {
 		return false
 	}
+	if strings.Contains(h, ":") {
+		// Colon only inside a real IPv6 literal; "example.com:8080" is a
+		// host:port glued into the host field and would probe nothing.
+		ip := net.ParseIP(h)
+		return ip != nil && strings.Contains(h, ":")
+	}
 	for _, r := range h {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
@@ -233,7 +239,7 @@ func httpRound(ctx context.Context, t TargetCfg, packets int, gap, timeout time.
 func httpOnce(ctx context.Context, client *http.Client, t TargetCfg, target string, expect int) (ms float64, ok bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, t.OptString("method"), target, nil)
 	if err != nil {
-		return 0, false, nil
+		return 0, false, err // could not even try: a probe error, not loss
 	}
 	if h := t.OptString("host_header"); h != "" {
 		req.Host = h // the Host header is a field of the request, not a header map entry

@@ -399,13 +399,28 @@ func (s *Store) replay(name string) {
 	}
 }
 
-// Recent serves the flight recorder — no disk, no SQL.
+// Recent returns rounds at or after since, oldest first. The in-memory ring
+// is count-capped, so at fast intervals it holds far less than 24h; reading
+// only it made "24h" statistics silently cover a few hours. The database
+// holds the full window: read it, then merge ring rounds not yet flushed.
 func (s *Store) Recent(name string, since int64) []Round {
+	out := s.queryRaw(context.Background(), name, since, time.Now().Unix()+3600)
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	ring := s.rings[name]
 	i := sort.Search(len(ring), func(i int) bool { return ring[i].T >= since })
-	return append([]Round(nil), ring[i:]...)
+	tail := append([]Round(nil), ring[i:]...)
+	s.mu.RUnlock()
+	seen := make(map[int64]bool, len(out))
+	for _, r := range out {
+		seen[r.T] = true
+	}
+	for _, r := range tail {
+		if !seen[r.T] {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].T < out[j].T })
+	return out
 }
 
 // Series is what /api/series returns. Raw rounds and hourly buckets are different

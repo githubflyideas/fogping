@@ -29,6 +29,7 @@ var migrations = []func(tx *sql.Tx) error{
 	migrateV7,
 	migrateV8,
 	migrateV9,
+	migrateV10,
 }
 
 func schemaVersion() int { return len(migrations) }
@@ -288,6 +289,14 @@ func migrateV7(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// migrateV10 adds node_targets.active: a follower reports stopped targets
+// in its snapshot with active=0 so the leader keeps their history; only a
+// target absent from the snapshot was truly deleted.
+func migrateV10(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE node_targets ADD COLUMN active INTEGER NOT NULL DEFAULT 1`)
+	return err
 }
 
 // backupBeforeUpgrade copies the database before a schema upgrade. An upgraded

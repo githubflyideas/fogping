@@ -246,10 +246,10 @@ func TestReportThrottleIsolated(t *testing.T) {
 	if r.StatusCode != 200 {
 		t.Fatalf("config after report lockout: %d, want 200", r.StatusCode)
 	}
-	// Once locked, even a valid token from the same address receives 429
-	// before any SQLite lookup or payload validation.
-	if got := post("/api/cluster/report", f.Token, body); got != http.StatusTooManyRequests {
-		t.Fatalf("report after lockout: %d, want 429", got)
+	// A valid token is never locked out by bad guesses from its address;
+	// the invalid body still gets its 400.
+	if got := post("/api/cluster/report", f.Token, body); got != http.StatusBadRequest {
+		t.Fatalf("report after lockout: %d, want 400", got)
 	}
 }
 

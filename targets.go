@@ -106,10 +106,13 @@ func (s *Store) UpdateTarget(t TargetCfg) (TargetCfg, error) {
 		t.Name, t.Type, t.Host, t.Port, t.Pace, t.IntervalSec, encodeOptions(t.Options), t.Group, t.ID)
 	var se sqlite3.Error
 	if errors.As(err, &se) && se.ExtendedCode == sqlite3.ErrConstraintUnique {
-		var active bool
-		s.db.QueryRow(`SELECT active FROM targets WHERE name=?`, t.Name).Scan(&active)
+		var active, stopped bool
+		s.db.QueryRow(`SELECT active, stopped FROM targets WHERE name=?`, t.Name).Scan(&active, &stopped)
 		if active {
 			return t, errNameTaken
+		}
+		if stopped {
+			return t, errNameSynced
 		}
 		return t, errNameDeleted
 	}

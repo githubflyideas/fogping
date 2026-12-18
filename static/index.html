@@ -308,6 +308,7 @@
     <option value="ja">日本語</option>
   </select>
   <span class="run" id="run" role="status"><i aria-hidden="true"></i><span id="runText"></span></span>
+  <button class="field" id="logout" type="button" data-i18n="logout" hidden>Log out</button>
 </header>
 
 <div class="shell">
@@ -315,7 +316,7 @@
     <a class="nav" href="#/" data-route="dash" data-i18n="navDash">Dashboard</a>
     <a class="nav" href="#/targets" data-route="targets" data-i18n="navTargets">Targets</a>
     <div class="nav-row">
-      <a class="nav" href="#/" data-route="sites" id="sitesNav"><span data-i18n="navSites">Sites</span></a>
+      <a class="nav" href="#/sites" data-route="sites" id="sitesNav"><span data-i18n="navSites">Sites</span></a>
       <button class="nav-toggle" id="sitesToggle" type="button" aria-expanded="false" aria-controls="siteList" aria-label="Sites">+</button>
     </div>
     <div class="site-list" id="siteList" hidden></div>
@@ -578,7 +579,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const DICT = {
   zh: {
     skip: '跳到内容', search: '搜索', searchPh: '搜索目标、地址、分组', language: '界面语言',
-    run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navSites: '站点', navAnom: '异常', navSettings: '设置',
+    run: '探测运行中', runBad: '连接中断', navDash: '仪表盘', navTargets: '目标', navSites: '站点', navAnom: '异常', navSettings: '设置', logout: '退出登录',
     sitesSum: '共 {0} 个站点', colSite: '站点', colRole: '角色', colVer: '版本', colLastReport: '最后上报', roleLeader: '主节点', roleFollower: '从节点', roleNone: '单机',
     siteSelf: '本机', site_online: '在线', site_delayed: '延迟', site_offline: '离线',
     otherNodes: '其他节点的该项数据', peersLoading: '正在加载其他站点数据…', peersNone: '当前没有其他站点',
@@ -647,7 +648,7 @@ const DICT = {
   },
   ja: {
     skip: '本文へ移動', search: '検索', searchPh: 'ターゲット・アドレス・グループを検索', language: '表示言語',
-    run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navSites: 'サイト', navAnom: '異常', navSettings: '設定',
+    run: '計測中', runBad: '接続が切れています', navDash: 'ダッシュボード', navTargets: 'ターゲット', navSites: 'サイト', navAnom: '異常', navSettings: '設定', logout: 'ログアウト',
     sitesSum: '{0} サイト', colSite: 'サイト', colRole: '役割', colVer: 'バージョン', colLastReport: '最終報告', roleLeader: 'リーダー', roleFollower: 'フォロワー', roleNone: '単体',
     siteSelf: 'このホスト', site_online: 'オンライン', site_delayed: '遅延', site_offline: 'オフライン',
     otherNodes: '他ノードのデータ', peersLoading: '他サイトのデータを読み込み中…', peersNone: '他のサイトはありません',
@@ -716,7 +717,7 @@ const DICT = {
   },
   en: {
     skip: 'Skip to content', search: 'Search', searchPh: 'Search targets, addresses, groups', language: 'Language',
-    run: 'Probing', runBad: 'Connection lost', navDash: 'Dashboard', navTargets: 'Targets', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Settings',
+    run: 'Probing', runBad: 'Connection lost', navDash: 'Dashboard', navTargets: 'Targets', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Settings', logout: 'Log out',
     sitesSum: '{0} site(s)', colSite: 'Site', colRole: 'Role', colVer: 'Version', colLastReport: 'Last report', roleLeader: 'Leader', roleFollower: 'Follower', roleNone: 'Standalone',
     siteSelf: 'This host', site_online: 'Online', site_delayed: 'Delayed', site_offline: 'Offline',
     otherNodes: 'Other nodes', peersLoading: 'Loading other sites…', peersNone: 'No other sites available',
@@ -785,7 +786,7 @@ const DICT = {
   },
   es: {
     skip: 'Saltar al contenido', search: 'Buscar', searchPh: 'Buscar objetivos, direcciones, grupos', language: 'Idioma',
-    run: 'Sondeando', runBad: 'Conexión perdida', navDash: 'Panel', navTargets: 'Objetivos', navSites: 'Sitios', navAnom: 'Anomalías', navSettings: 'Ajustes',
+    run: 'Sondeando', runBad: 'Conexión perdida', navDash: 'Panel', navTargets: 'Objetivos', navSites: 'Sitios', navAnom: 'Anomalías', navSettings: 'Ajustes', logout: 'Cerrar sesión',
     sitesSum: '{0} sitio(s)', colSite: 'Sitio', colRole: 'Rol', colVer: 'Versión', colLastReport: 'Último informe', roleLeader: 'Líder', roleFollower: 'Seguidor', roleNone: 'Independiente',
     siteSelf: 'Este equipo', site_online: 'En línea', site_delayed: 'Retrasado', site_offline: 'Sin conexión',
     otherNodes: 'Otros nodos', peersLoading: 'Cargando otros sitios…', peersNone: 'No hay otros sitios disponibles',
@@ -854,7 +855,7 @@ const DICT = {
   },
   ar: {
     skip: 'تخطَّ إلى المحتوى', search: 'بحث', searchPh: 'ابحث عن أهداف أو عناوين أو مجموعات', language: 'اللغة',
-    run: 'جارٍ القياس', runBad: 'انقطع الاتصال', navDash: 'لوحة المعلومات', navTargets: 'الأهداف', navSites: 'المواقع', navAnom: 'الحالات الشاذة', navSettings: 'الإعدادات',
+    run: 'جارٍ القياس', runBad: 'انقطع الاتصال', navDash: 'لوحة المعلومات', navTargets: 'الأهداف', navSites: 'المواقع', navAnom: 'الحالات الشاذة', navSettings: 'الإعدادات', logout: 'تسجيل الخروج',
     sitesSum: '{0} موقع', colSite: 'الموقع', colRole: 'الدور', colVer: 'الإصدار', colLastReport: 'آخر تقرير', roleLeader: 'القائد', roleFollower: 'تابع', roleNone: 'مستقل',
     siteSelf: 'هذا المضيف', site_online: 'متصل', site_delayed: 'متأخر', site_offline: 'غير متصل',
     otherNodes: 'عقد أخرى', peersLoading: 'جارٍ تحميل المواقع الأخرى…', peersNone: 'لا توجد مواقع أخرى',
@@ -923,7 +924,7 @@ const DICT = {
   },
   fr: {
     skip: 'Aller au contenu', search: 'Rechercher', searchPh: 'Cibles, adresses, groupes', language: 'Langue',
-    run: 'Mesure en cours', runBad: 'Connexion perdue', navDash: 'Tableau de bord', navTargets: 'Cibles', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Réglages',
+    run: 'Mesure en cours', runBad: 'Connexion perdue', navDash: 'Tableau de bord', navTargets: 'Cibles', navSites: 'Sites', navAnom: 'Anomalies', navSettings: 'Réglages', logout: 'Se déconnecter',
     sitesSum: '{0} site(s)', colSite: 'Site', colRole: 'Rôle', colVer: 'Version', colLastReport: 'Dernier rapport', roleLeader: 'Leader', roleFollower: 'Suiveur', roleNone: 'Autonome',
     siteSelf: 'Cet hôte', site_online: 'En ligne', site_delayed: 'En retard', site_offline: 'Hors ligne',
     otherNodes: 'Autres nœuds', peersLoading: 'Chargement des autres sites…', peersNone: 'Aucun autre site',
@@ -992,7 +993,7 @@ const DICT = {
   },
   ru: {
     skip: 'К содержанию', search: 'Поиск', searchPh: 'Поиск целей, адресов, групп', language: 'Язык',
-    run: 'Проверка идёт', runBad: 'Связь потеряна', navDash: 'Обзор', navTargets: 'Цели', navSites: 'Площадки', navAnom: 'Аномалии', navSettings: 'Настройки',
+    run: 'Проверка идёт', runBad: 'Связь потеряна', navDash: 'Обзор', navTargets: 'Цели', navSites: 'Площадки', navAnom: 'Аномалии', navSettings: 'Настройки', logout: 'Выйти',
     sitesSum: 'Площадок: {0}', colSite: 'Площадка', colRole: 'Роль', colVer: 'Версия', colLastReport: 'Посл. отчёт', roleLeader: 'Ведущий', roleFollower: 'Ведомый', roleNone: 'Один',
     siteSelf: 'Этот хост', site_online: 'В сети', site_delayed: 'Задержка', site_offline: 'Не в сети',
     otherNodes: 'Другие узлы', peersLoading: 'Загрузка других площадок…', peersNone: 'Других площадок нет',
@@ -2154,7 +2155,7 @@ async function loadSites() {
     const res = await getJSON('/api/sites');
     if (Array.isArray(res)) sites = res;
   } catch (e) {}
-  if (sites.length && !sites.some(st => st.id === currentSite)) currentSite = 0;
+  if (sites.length && currentSite !== 0 && !sites.some(st => st.id === currentSite)) { setSite(0); return; }
   renderSiteSelect();
 }
 function renderAll() {
@@ -2170,9 +2171,11 @@ function renderAll() {
   $('run').classList.toggle('bad', !summaryOK);
 }
 function setQuery(v) { query = v.trim(); $('q').value = v; renderAll(); }
-$('q').addEventListener('input', () => { query = $('q').value.trim(); renderAll(); });
+let qTimer = 0;
+$('q').addEventListener('input', () => { clearTimeout(qTimer); qTimer = setTimeout(() => { query = $('q').value.trim(); renderAll(); }, 150); });
 $('sitesToggle').addEventListener('click', () => toggleSites());
-$('sitesNav').addEventListener('click', e => { e.preventDefault(); toggleSites(); });
+$('logout').addEventListener('click', async () => { try { await sendJSON('POST', '/api/logout', null); } catch (e) {} location.href = '/login'; });
+// Sites link opens the Sites page; the + toggle expands the sidebar list.
 document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
   range = b.dataset.r; lsSet('fp_range', range);
   renderDash();
@@ -2219,6 +2222,7 @@ async function start() {
     }
   }, { rootMargin: '400px 0px' });
   try { info = await getJSON('/api/version'); } catch (e) { info = {}; }
+  $('logout').hidden = !info.auth_required;
   if (info.version) $('ver').textContent = 'v' + String(info.version).replace(/^v/, '');
   // Offer only the time ranges the server keeps data for.
   if (info.retention_days) {
