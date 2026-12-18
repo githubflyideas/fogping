@@ -306,7 +306,14 @@ func (s *Store) Append(name string, r Round) error {
 	s.mu.Lock()
 	id, ok := s.ids[name]
 	if ok {
-		ring := append(s.rings[name], r)
+		ring := s.rings[name]
+		if n := len(ring); n > 0 && ring[n-1].T == r.T {
+			// Same second as the last: the database keeps this one (INSERT
+			// OR REPLACE), so memory does too.
+			ring = append(ring[:n-1:n-1], r)
+		} else {
+			ring = append(ring, r)
+		}
 		if len(ring) > ringCap {
 			ring = append([]Round(nil), ring[len(ring)-ringCap:]...)
 			if f, ok := s.ringFrom[name]; ok && ring[0].T > f {
@@ -404,19 +411,33 @@ func (s *Store) Flush() error {
 // replay rebuilds one target's in-memory ring from its last 24h.
 func (s *Store) replay(name string) {
 	from := time.Now().Add(-24 * time.Hour).Unix()
+	// No flush runs meanwhile: every round is then either in the database or
+	// still pending, never in a batch between the two.
+	s.flushMu.Lock()
+	defer s.flushMu.Unlock()
 	rounds := s.queryRaw(context.Background(), name, from, time.Now().Unix()+3600)
 	s.mu.Lock()
-	if _, ok := s.ids[name]; ok {
-		// Rounds appended while the query ran are in the ring, maybe not yet
-		// in the database: keep them.
-		seen := make(map[int64]bool, len(rounds))
+	if id, ok := s.ids[name]; ok {
+		// Newer sources win a same-second clash, as INSERT OR REPLACE will:
+		// the database, then rounds waiting for the flush (also from before
+		// a remove and reload), then rounds appended while the query ran.
+		byT := make(map[int64]Round, len(rounds))
 		for _, r := range rounds {
-			seen[r.T] = true
+			byT[r.T] = r
 		}
-		for _, r := range s.rings[name] {
-			if !seen[r.T] {
-				rounds = append(rounds, r)
+		s.wmu.Lock()
+		for _, p := range s.pending {
+			if p.id == id && p.r.T >= from {
+				byT[p.r.T] = p.r
 			}
+		}
+		s.wmu.Unlock()
+		for _, r := range s.rings[name] {
+			byT[r.T] = r
+		}
+		rounds = rounds[:0]
+		for _, r := range byT {
+			rounds = append(rounds, r)
 		}
 		sort.Slice(rounds, func(i, j int) bool { return rounds[i].T < rounds[j].T })
 		if len(rounds) > ringCap {

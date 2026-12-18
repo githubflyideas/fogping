@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 )
@@ -70,7 +71,33 @@ func (s *Store) applyLeaderConfig(cfg leaderConfig) (applyResult, error) {
 	if err := a.dropMissing(); err != nil {
 		return a.res, err
 	}
+	if err := a.saveHeld(); err != nil {
+		return a.res, err
+	}
 	return a.res, tx.Commit()
+}
+
+// syncHeldKey names the settings row listing the uids of synced targets the
+// leader still sends but a conflict keeps from running here. Reports list
+// them (inactive) so the leader keeps their history: leaving them out of a
+// complete snapshot would read as a deletion there.
+const syncHeldKey = "cluster_sync_held"
+
+func (a *syncApplier) saveHeld() error {
+	held := []string{}
+	for _, c := range a.res.Conflicts {
+		// conflict() has set the row inactive (in the database).
+		if r := a.byUID[c.UID]; r != nil && r.origin == originSynced && !r.stopped {
+			held = append(held, c.UID)
+		}
+	}
+	if len(held) == 0 {
+		_, err := a.tx.Exec(`DELETE FROM settings WHERE k = ?`, syncHeldKey)
+		return err
+	}
+	b, _ := json.Marshal(held)
+	_, err := a.tx.Exec(`INSERT INTO settings(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, syncHeldKey, string(b))
+	return err
 }
 
 // syncApplier holds one applyLeaderConfig transaction and what it knows of
@@ -364,10 +391,13 @@ func (s *Store) StopTarget(id int64) error {
 	return nil
 }
 
-// ResumeTarget clears the stop. The target comes back with the next sync, in
-// the leader's current version of it (and not at all if the leader dropped it).
+// ResumeTarget clears the stop and runs the target again at once, as it was
+// when stopped. The next sync (requested right away) brings the leader's
+// current version, or retires it if the leader dropped it. It is active from
+// this moment so a report sent before that sync still lists it: a snapshot
+// without it would tell the leader it was deleted, history included.
 func (s *Store) ResumeTarget(id int64) error {
-	res, err := s.db.Exec(`UPDATE targets SET stopped = 0 WHERE id = ? AND stopped = 1`, id)
+	res, err := s.db.Exec(`UPDATE targets SET stopped = 0, active = 1 WHERE id = ? AND stopped = 1`, id)
 	if err != nil {
 		return err
 	}

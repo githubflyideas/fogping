@@ -3,6 +3,22 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- A synced target resumed on a follower runs again at once and stays in the
+  follower's reports. Before, a report sent between the resume and the next
+  sync told the leader the target was deleted, and the leader removed its
+  history from that follower for good. A synced target set aside by a name
+  conflict is likewise kept in the reports (inactive), so its history on the
+  leader survives the conflict.
+- A follower marks rounds as reported only when the leader's answer accounts
+  for every round sent (accepted plus dropped); any other answer keeps them
+  for the next report.
+- A round not yet written to the database is no longer missing from the
+  dashboard after its target is removed and loaded again.
+- Two rounds of one target in the same second count once in memory, as in the
+  database (the later one), so statistics no longer change across a restart.
+
 ## 1.8.15 - 2026-12-18
 
 - Behind a reverse proxy without a login, `--allow-host=fogping.example.com`

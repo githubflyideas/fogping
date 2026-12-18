@@ -151,7 +151,7 @@ func TestFollowerReportingAndSites(t *testing.T) {
 func TestReportOnceLogsLeaderDropped(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true,"accepted":1,"dropped":3}`))
+		_, _ = w.Write([]byte(`{"ok":true,"accepted":0,"dropped":1}`))
 	}))
 	defer srv.Close()
 	store := newTestStore(t)
@@ -176,7 +176,7 @@ func TestReportOnceLogsLeaderDropped(t *testing.T) {
 	if _, err := c.reportOnce(store); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(buf.String(), "leader dropped 3 of 1 rounds (accepted 1)") {
+	if !strings.Contains(buf.String(), "leader dropped 1 of 1 rounds (accepted 0)") {
 		t.Fatalf("expected dropped-count log line, got %q", buf.String())
 	}
 }

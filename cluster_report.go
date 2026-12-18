@@ -228,9 +228,11 @@ func (c *Cluster) reportOnceContext(ctx context.Context, store *Store) (int, err
 		Accepted *int `json:"accepted"`
 		Dropped  int  `json:"dropped"`
 	}
-	if err := json.Unmarshal(body, &ack); err != nil || !ack.OK || ack.Accepted == nil {
-		// Something answered 200 that is not the leader's acknowledgement:
-		// keep the rounds and send them again.
+	if err := json.Unmarshal(body, &ack); err != nil || !ack.OK || ack.Accepted == nil ||
+		*ack.Accepted < 0 || ack.Dropped < 0 || *ack.Accepted+ack.Dropped != len(payload.Rounds) {
+		// The leader counts every round it was sent, kept or dropped; an
+		// answer that does not is not its acknowledgement.
+		// Keep the rounds and send them again.
 		return 0, errors.New("the leader's answer to the report was not understood; the rounds will be sent again")
 	}
 	if ack.Dropped > 0 {
@@ -283,18 +285,31 @@ func (s *Store) collectReportBatch(floor int64, limit int) (reportPayload, []rep
 	}
 	defer tx.Rollback()
 
+	held := map[string]bool{} // set aside by a sync conflict, still the leader's (saveHeld)
+	var heldJSON string
+	if err := tx.QueryRow(`SELECT v FROM settings WHERE k = ?`, syncHeldKey).Scan(&heldJSON); err == nil {
+		var uids []string
+		if json.Unmarshal([]byte(heldJSON), &uids) == nil {
+			for _, u := range uids {
+				held[u] = true
+			}
+		}
+	}
 	trows, err := tx.Query(`
-		SELECT uid, name, type, host, port, interval_sec, pace, grp, origin, active
-		  FROM targets WHERE (active = 1 OR stopped = 1) AND uid != '' ORDER BY id`)
+		SELECT uid, name, type, host, port, interval_sec, pace, grp, origin, active, stopped
+		  FROM targets WHERE (active = 1 OR stopped = 1 OR origin = 'synced') AND uid != '' ORDER BY id`)
 	if err != nil {
 		return out, nil, err
 	}
 	for trows.Next() {
 		var rt reportTarget
-		var act bool
-		if err := trows.Scan(&rt.UID, &rt.Name, &rt.Type, &rt.Host, &rt.Port, &rt.IntervalSec, &rt.Pace, &rt.Group, &rt.Origin, &act); err != nil {
+		var act, stopped bool
+		if err := trows.Scan(&rt.UID, &rt.Name, &rt.Type, &rt.Host, &rt.Port, &rt.IntervalSec, &rt.Pace, &rt.Group, &rt.Origin, &act, &stopped); err != nil {
 			trows.Close()
 			return out, nil, err
+		}
+		if !act && !stopped && !held[rt.UID] {
+			continue // deleted here
 		}
 		rt.Active = &act
 		out.Targets = append(out.Targets, rt)
