@@ -31,9 +31,9 @@ import (
 // spares, shipped ahead so a rotation needs no new release (fogping-pro,
 // docs/KEYS.md).
 var licenseKeys = []string{
-	"3+EowTow8b6ONsQfHpJkB2M6YqHNaX6MJjPKfsMnmvE=", // issuing-1
-	"uHxZFSGRDcxJEE8FcqtOVozYf4Cx/V15EMVtJlYlVck=", // issuing-2, spare
-	"ij8XDQs/Je/l6WIQEr70NEODtMyu+ndBhUtXjQqs1kA=", // issuing-3, spare
+	"IUFIKId5vzXBmlEHPdgcBzBYTThBdkAStOWEtER02OU=", // issuing-1
+	"RgueFsnQmpX7ALnNH66jZZLAm+EKGz60TsiitNRNkFk=", // issuing-2, spare
+	"maIuR1PYfIhEoH9QAvuWfqShoY4vsV5bHtRo0ctZDks=", // issuing-3, spare
 }
 
 const (

@@ -3,8 +3,11 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
-## Unreleased
+## 1.8.8 - 2026-12-18
 
+- Rotated the registration signing keys. Registration keys issued
+  before this change are no longer accepted; contact us for a
+  replacement if yours stops working after upgrading.
 - A cluster can be set up from the web UI: with `--edit`, a standalone host's
   Settings → Cluster makes it the leader (kept across restarts) or joins a
   leader with a join code, without a restart. The join-code panel also shows
@@ -12,8 +15,6 @@ file was added are described on the GitHub Releases page.
 - HTTPS probes with `host_header` send it as SNI and check the certificate
   against it; a redirect is checked against its own host. Raw ICMP replies
   with a malformed IPv4 header length are skipped.
-- Registration: the three public signing keys are replaced. Registration
-  keys made with the old signing keys no longer verify; ask for a new one.
 - Shutdown now stops the web server first (in-flight requests finish, five
   seconds at most), then the probes, then flushes and closes the database.
 - The web server bounds how long a client may take to send a request or read
