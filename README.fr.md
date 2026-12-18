@@ -23,7 +23,7 @@
 **Étape 1 — téléchargez et lancez-le** (Linux x86-64, une seule commande) :
 
 ```bash
-mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.8.8/fogping-v1.8.8-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
+mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.8.9/fogping-v1.8.9-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
 ```
 
 **Étape 2 — ouvrez-le.** Allez sur <http://localhost:8518>. Une cible de

@@ -23,7 +23,7 @@
 **Шаг 1 — скачайте и запустите** (Linux x86-64, одна команда):
 
 ```bash
-mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.8.8/fogping-v1.8.8-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
+mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.8.9/fogping-v1.8.9-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
 ```
 
 **Шаг 2 — откройте.** Перейдите на <http://localhost:8518>. Демо-цель
