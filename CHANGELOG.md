@@ -3,6 +3,34 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Fixed a crash when the web UI stopped leading while leader-only
+  requests were in flight; a join attempt caught in it could keep its
+  address locked out until restart.
+- Shutdown waits for the probe, flush, housekeeping and cluster loops
+  before closing the database; a sync landing during shutdown no longer
+  restarts probes. Cluster requests end with their loop.
+- Leaving a cluster: a follower that has left sends nothing more, even
+  with a backlog; a failed leave keeps a working follower; leaving no
+  longer waits for a pull in flight.
+- A round arriving late for a follower hour already kept as a bucket is
+  refused (counted as dropped) instead of replacing that hour. The
+  roll-up and the deletion of the raw rounds are one transaction.
+- A follower keeps its rounds unless the leader's answer is the leader's
+  acknowledgement (a proxy's 200 page is not).
+- The leader's configuration snapshot no longer waits on the write lock.
+- Daily retention runs at the first check from 00:05 on, so a restart
+  or a long roll-up no longer skips a day.
+- HSTS is added only over direct TLS or from a `--trusted-proxy`.
+- An empty chunked body on `POST /api/cluster/leave` and
+  `/api/cluster/join-codes` is treated as no body.
+- Switching to a site whose summary fails no longer shows the previous
+  site's targets.
+- `docs/openapi.yaml` describes the answer of `/api/series/peers`.
+- Docker: the docs build the image from the current source; the image on
+  Docker Hub (1.5.1) is not to be used.
+
 ## 1.8.9 - 2026-12-18
 
 - The web UI can also undo a cluster: a follower leaves its leader (keeping

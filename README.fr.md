@@ -61,10 +61,11 @@ connexion, ou `--edit` et une connexion, à la fin quand vous arrivez à ces
 étapes :
 
 ```bash
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
+docker build -t fogping https://github.com/githubflyideas/fogping.git#main
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping
 ```
 
-> L’image Docker n’est plus mise à jour : elle reste à fogping 1.5.1. Pour la version actuelle, utilisez le binaire ci-dessus.
+> La première commande construit l’image à partir du code actuel. L’image de Docker Hub n’est plus mise à jour (elle reste à fogping 1.5.1) ; ne l’utilisez pas.
 
 ## Surveillance multipoint
 

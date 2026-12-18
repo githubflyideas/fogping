@@ -59,10 +59,11 @@ mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/
 в конце вход либо `--edit` и вход:
 
 ```bash
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
+docker build -t fogping https://github.com/githubflyideas/fogping.git#main
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping
 ```
 
-> Образ Docker больше не обновляется: он остаётся на fogping 1.5.1. Для текущей версии используйте бинарный файл выше.
+> Первая команда собирает образ из текущего исходного кода. Образ на Docker Hub больше не обновляется (остаётся на fogping 1.5.1); не используйте его.
 
 ## Мониторинг из нескольких точек
 

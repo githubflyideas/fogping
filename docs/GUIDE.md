@@ -22,26 +22,26 @@
 
 ## Docker
 
-> **The image is no longer updated: it stays at fogping 1.5.1**, and options described
-> elsewhere in this guide may be missing from it. For the current version use the
-> [binary](#install). The `Dockerfile` still builds the current version if you want
-> your own image: `docker build -t fogping .`
-
-Images for linux/amd64, arm64 and arm/v7 (Raspberry Pi, NAS, RouterOS). Data lives in `/data`.
+There is no published image to pull: the one on Docker Hub is no longer updated
+(it stays at fogping 1.5.1) and should not be used. Build the image from the
+current source instead; it runs on linux/amd64, arm64 and arm/v7 (Raspberry Pi,
+NAS, RouterOS). Data lives in `/data`.
 
 ```bash
+docker build -t fogping https://github.com/githubflyideas/fogping.git#main
+
 # first run: just start it — a demo target is already there, so the first
 # graph appears within a minute (no login yet)
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping
 
 # to add your own targets, recreate it with --edit and a login
 # (pick your own password — change-me is only an example):
 docker rm -f fogping
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest --edit user=admin passwd=change-me
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping --edit user=admin passwd=change-me
 
 # done editing: recreate without --edit (the data volume is kept)
 docker rm -f fogping
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest user=admin passwd=change-me
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping user=admin passwd=change-me
 ```
 Everything after the image name is passed to fogping as-is (`--edit`, `--days=30`,
 `user=` / `passwd=`). Where you can set environment variables but not a command

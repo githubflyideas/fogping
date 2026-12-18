@@ -54,10 +54,11 @@ mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/
 加登录信息：
 
 ```bash
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
+docker build -t fogping https://github.com/githubflyideas/fogping.git#main
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping
 ```
 
-> Docker 镜像已停止更新，停留在 fogping 1.5.1。要用最新版本，请使用上面的二进制文件。
+> 第一条命令用当前源码构建镜像。Docker Hub 上的镜像已停止更新（停留在 fogping 1.5.1），请不要使用。
 
 ## 多点监测
 

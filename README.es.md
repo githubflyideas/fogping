@@ -61,10 +61,11 @@ que añade un inicio de sesión, o `--edit` y un inicio de sesión, al final
 cuando llegues a esos pasos:
 
 ```bash
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
+docker build -t fogping https://github.com/githubflyideas/fogping.git#main
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping
 ```
 
-> La imagen de Docker ya no se actualiza: se queda en fogping 1.5.1. Para la versión actual, usa el binario de arriba.
+> El primer comando construye la imagen a partir del código actual. La imagen de Docker Hub ya no se actualiza (se queda en fogping 1.5.1); no la uses.
 
 ## Monitorización multipunto
 

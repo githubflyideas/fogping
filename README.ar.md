@@ -55,10 +55,11 @@ mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/
 `--edit` وتسجيل دخول، في النهاية عند وصولك إلى تلك الخطوات:
 
 ```bash
-docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
+docker build -t fogping https://github.com/githubflyideas/fogping.git#main
+docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data fogping
 ```
 
-> لم تعد صورة Docker تُحدَّث: تبقى على fogping 1.5.1. للإصدار الحالي استخدم الملف التنفيذي أعلاه.
+> يبني الأمر الأول الصورة من الشيفرة الحالية. لم تعد صورة Docker Hub تُحدَّث (تبقى على fogping 1.5.1)، فلا تستخدمها.
 
 ## المراقبة متعددة النقاط
 
