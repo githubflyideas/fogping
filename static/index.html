@@ -2123,7 +2123,9 @@ function toggleSites(open) {
   sitesOpen = open === undefined ? !sitesOpen : open;
   renderSiteSelect();
 }
-function setSite(id) {
+// navigate is false when the site went away on its own (revoked, left): the
+// operator stays on the page they are on.
+function setSite(id, navigate = true) {
   currentSite = Number(id) || 0;
   summary = { targets: [], counts: {} };
   summaryAt = 0;
@@ -2133,7 +2135,7 @@ function setSite(id) {
   for (const p of panels.values()) { io.unobserve(p.wrap); p.wrap.remove(); }
   panels.clear();
   if (openP) closePop(openP);
-  if (route !== 'dash') location.hash = '#/';
+  if (navigate && route !== 'dash') location.hash = '#/';
   renderDash();
   refresh(false);
 }
@@ -2160,7 +2162,7 @@ async function loadSites() {
     const res = await getJSON('/api/sites');
     if (Array.isArray(res)) sites = res;
   } catch (e) {}
-  if (sites.length && currentSite !== 0 && !sites.some(st => st.id === currentSite)) { setSite(0); return; }
+  if (sites.length && currentSite !== 0 && !sites.some(st => st.id === currentSite)) { setSite(0, false); return; }
   renderSiteSelect();
 }
 function renderAll() {

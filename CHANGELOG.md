@@ -22,6 +22,9 @@ file was added are described on the GitHub Releases page.
   meanwhile, the target gets a legal stand-in (`name~uidprefix`). A target
   set aside by a rename conflict now also moves out of the way on the next
   configuration, so the leader's names settle without another change.
+- When the site being viewed disappears (revoked, or it left), the page
+  switches back to this host but stays where you are instead of jumping to
+  the dashboard.
 
 ## 1.8.14 - 2026-12-18
 

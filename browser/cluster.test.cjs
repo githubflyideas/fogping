@@ -111,8 +111,16 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     errors.splice(before); // the 500 above is the point of the check
     await l.goto(leader + '/#/settings/cluster');
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).waitFor();
+    // Viewing sh-01's site while revoking it from Settings: the site goes
+    // back to this host, and the page stays where the operator is.
+    await l.evaluate(() => setSite(sites.find(x => !x.self).id));
+    await l.waitForFunction(() => summaryOK && currentSite !== 0);
+    await l.evaluate(() => { location.hash = '#/settings/cluster'; });
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).getByRole('button', {name: 'Revoke'}).click();
     await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).locator('.tag', {hasText: 'revoked'}).waitFor();
+    await l.evaluate(() => loadSites()); // what the next refresh does
+    assert.equal(await l.evaluate(() => currentSite), 0);
+    assert.equal(await l.evaluate(() => location.hash), '#/settings/cluster');
     assert.match(await l.locator('#clInfo').textContent(), /1 \/ 3/);
     assert.deepEqual(errors, []);
 
