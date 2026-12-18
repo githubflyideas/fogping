@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -480,10 +481,26 @@ func (s *Store) applyReport(nodeID int64, p reportPayload, now time.Time) (accep
 		}
 	}
 
+	archived, err := tx.Prepare(`SELECT 1 FROM node_rounds_hourly WHERE node_id = ? AND target_uid = ? AND t = ?`)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer archived.Close()
 	for _, rr := range p.Rounds {
 		if !known[rr.UID] || rr.T > now.Unix()+reportFutureSkew || rr.T < now.Unix()-reportOldestAge {
 			dropped++
 			continue
+		}
+		// An hour already rolled up is closed: one late round would otherwise
+		// stand in for the whole hour on reads and replace its bucket at the
+		// next roll-up.
+		var one int
+		switch err := archived.QueryRow(nodeID, rr.UID, rr.T/bucketSec*bucketSec).Scan(&one); {
+		case err == nil:
+			dropped++
+			continue
+		case !errors.Is(err, sql.ErrNoRows):
+			return 0, 0, err
 		}
 		b := 0
 		if rr.B {
@@ -518,17 +535,13 @@ func (s *Store) deleteNodeData(nodeID int64) {
 // hour, so an hour is only ever rolled up once, from all its rounds.
 func (s *Store) retainNodeRounds(cut int64) {
 	cut = cut / bucketSec * bucketSec
-	if err := s.rollupNodeRounds(cut); err != nil {
-		log.Printf("retention: rolling up follower rounds: %v", err)
-		return // keep the raw rounds; the next run tries again
-	}
-	res, err := s.db.Exec(`DELETE FROM node_rounds WHERE t < ?`, cut)
+	n, err := s.rollupNodeRounds(cut)
 	if err != nil {
 		log.Printf("retention: follower rounds: %v", err)
-		return
+		return // nothing changed; the next run tries again
 	}
-	if n, _ := res.RowsAffected(); n > 0 {
-		log.Printf("retention: dropped %d follower rounds older than cutoff", n)
+	if n > 0 {
+		log.Printf("retention: rolled up and dropped %d follower rounds older than cutoff", n)
 	}
 }
 
@@ -911,28 +924,33 @@ func (a *webApp) handleSeriesPeers(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, resp)
 }
 
-func (s *Store) rollupNodeRounds(cut int64) error {
-	rows, err := s.db.Query(`SELECT node_id, target_uid, t, sent, recv, samples, burst, z, err
-	                           FROM node_rounds WHERE t < ? ORDER BY node_id, target_uid, t`, cut)
+// rollupNodeRounds writes the buckets and deletes the raw rounds they were
+// made from in one transaction, and returns how many rounds it deleted.
+func (s *Store) rollupNodeRounds(cut int64) (int64, error) {
+	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return 0, err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`SELECT node_id, target_uid, t, sent, recv, samples, burst, z, err
+	                         FROM node_rounds WHERE t < ? ORDER BY node_id, target_uid, t`, cut)
+	if err != nil {
+		return 0, err
 	}
 	type key struct {
 		node int64
 		uid  string
 	}
-	var out []struct {
+	type kb struct {
 		k key
 		b Bucket
 	}
+	var out []kb
 	var cur key
 	var group []Round
 	flush := func() {
 		for _, b := range bucketizeRounds(group) {
-			out = append(out, struct {
-				k key
-				b Bucket
-			}{cur, b})
+			out = append(out, kb{cur, b})
 		}
 		group = group[:0]
 	}
@@ -943,7 +961,7 @@ func (s *Store) rollupNodeRounds(cut int64) error {
 		var b int
 		if err := rows.Scan(&k.node, &k.uid, &r.T, &r.S, &r.R, &blob, &b, &r.Z, &r.E); err != nil {
 			rows.Close()
-			return err
+			return 0, err
 		}
 		if k != cur {
 			flush()
@@ -955,32 +973,29 @@ func (s *Store) rollupNodeRounds(cut int64) error {
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return err
+		return 0, err
 	}
 	flush()
-	if len(out) == 0 {
-		return nil
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO node_rounds_hourly(node_id, target_uid, t, bucket) VALUES(?,?,?,?)`)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer stmt.Close()
 	for _, o := range out {
 		js, err := json.Marshal(o.b)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if _, err := stmt.Exec(o.k.node, o.k.uid, o.b.T, string(js)); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return tx.Commit()
+	res, err := tx.Exec(`DELETE FROM node_rounds WHERE t < ?`, cut)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, tx.Commit()
 }
 
 func (s *Store) readNodeHourly(ctx context.Context, nodeID int64, uid string, from, to int64) []Bucket {

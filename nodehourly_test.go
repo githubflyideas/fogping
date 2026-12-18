@@ -92,3 +92,32 @@ func TestFollowerHourlyGoesWithNodeAndTarget(t *testing.T) {
 		t.Fatalf("after the node was removed: %d", count())
 	}
 }
+
+// A round that arrives late for an hour already kept as a bucket is refused
+// (counted as dropped): it would replace the whole hour with itself.
+func TestLateRoundDoesNotOverwriteArchivedHour(t *testing.T) {
+	s := newTestStore(t)
+	nodeID, _ := s.addNode("sendai", sha256Hex("tok-3"), time.Now(), 10)
+	const uid = "cccccccccccccccccccccccccccccccc"
+	now := time.Now().UTC().Truncate(time.Hour)
+	hour := now.Add(-4 * 24 * time.Hour).Unix()
+	tg := []reportTarget{{UID: uid, Name: "c", Type: typeTCP, Host: "1.1.1.1", Port: 443}}
+	var rounds []reportRound
+	for i := int64(0); i < 60; i++ {
+		rounds = append(rounds, reportRound{UID: uid, T: hour + i*60, S: 1, R: 1, MS: []float64{10}})
+	}
+	if _, _, err := s.applyReport(nodeID, reportPayload{Protocol: clusterProtocol, Targets: tg, Rounds: rounds}, now); err != nil {
+		t.Fatal(err)
+	}
+	s.Retention(now, 2, 93)
+	late := reportPayload{Protocol: clusterProtocol, Targets: tg, Rounds: []reportRound{{UID: uid, T: hour + 30, S: 1, R: 0}}}
+	acc, drop, err := s.applyReport(nodeID, late, now)
+	if err != nil || acc != 0 || drop != 1 {
+		t.Fatalf("late round into an archived hour: accepted %d dropped %d %v", acc, drop, err)
+	}
+	s.Retention(now.Add(24*time.Hour), 2, 93)
+	ser := s.ReadNodeRange(context.Background(), nodeID, uid, hour, now.Unix())
+	if len(ser.Buckets) != 1 || ser.Buckets[0].N != 60 {
+		t.Fatalf("archived hour after a late round: %+v", ser.Buckets)
+	}
+}
