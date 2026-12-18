@@ -212,6 +212,7 @@
 
   /* The other pages */
   .card { background:var(--surface-1); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-4); margin-bottom:var(--space-4); }
+  #tgtCard { overflow-x:auto; }
   .card h2 { font-size:14px; line-height:20px; font-weight:600; margin-bottom:var(--space-3); }
   .empty { color:var(--ink-muted); padding:var(--space-6) 0; text-align:center; }
   .hint { color:var(--ink-muted); font-size:12px; }
@@ -1098,8 +1099,20 @@ function fmtDur(sec) {
 // Linear-interpolated quantile of a sorted array.
 function quant(srt, p) {
   if (!srt.length) return undefined;
-  const i = (srt.length - 1) * p, lo = Math.floor(i), hi = Math.ceil(i);
-  return srt[lo] + (srt[hi] - srt[lo]) * (i - lo);
+  return srt[Math.floor((srt.length - 1) * Math.round(p * 100) / 100)];
+}
+
+// Never mix packet counts and round counts in one weighted mean.
+function hourlyMean(rows, key, weight) {
+  const valid = (rows || []).filter(b => isNum(b[key]));
+  const estimate = valid.some(b => !(b[weight] > 0));
+  let sum = 0, count = 0;
+  for (const b of valid) {
+    const n = estimate ? (b.n || 1) : b[weight];
+    sum += b[key] * n;
+    count += n;
+  }
+  return {value: count ? sum / count : undefined, estimate};
 }
 // Weighted median of [value, weight] pairs.
 function wmed(arr) {
@@ -1169,7 +1182,9 @@ const fullTime = sec => new Date(sec * 1000).toLocaleString(document.documentEle
 function buildModel(d, from, to, intervalSec) {
   const out = { from, to, buckets: [], hourly: d.tier === 'hourly' };
   if (out.hourly) {
-    let lossW = 0, nW = 0, jitW = 0, jN = 0, bursts = 0;
+    let bursts = 0;
+    const loss = hourlyMean(d.buckets, 'loss', 'sent');
+    const jitter = hourlyMean(d.buckets, 'jitter', 'jitter_n');
     const p50s = [], p95s = [];
     for (const b of d.buckets || []) {
       let q = null;
@@ -1178,12 +1193,11 @@ function buildModel(d, from, to, intervalSec) {
       const n = b.n || 1, p95 = isNum(b.p95) ? b.p95 : (b.q ? b.q[2] : undefined);
       out.buckets.push({ t0: b.t, t1: b.t + 3600, q, loss: isNum(b.loss) ? b.loss : null,
         down: !q && n > 0, burst: (b.bursts || 0) > 0, legacy: !b.fog });
-      if (isNum(b.loss)) { lossW += b.loss * n; nW += n; }
       if (q) { p50s.push([q[2], n]); p95s.push([p95, n]); }
-      if (isNum(b.jitter)) { jitW += b.jitter * n; jN += n; }
       bursts += b.bursts || 0;
     }
-    out.stats = { p50: wmed(p50s), p95: wmed(p95s), loss: nW ? lossW / nW : undefined, jitter: jN ? jitW / jN : undefined, bursts };
+    out.stats = { p50: wmed(p50s), p95: wmed(p95s), loss: loss.value, jitter: jitter.value, bursts,
+      lossEstimate: loss.estimate, jitterEstimate: jitter.estimate };
     return out;
   }
   const span = to - from;
@@ -1199,7 +1213,12 @@ function buildModel(d, from, to, intervalSec) {
     const a = acc[i], ms = r.ms || [];
     a.s += r.s; a.r += r.r; if (r.b) { a.b = true; bursts++; }
     for (const v of ms) { a.ms.push(v); pool.push(v); }
-    for (let k = 1; k < ms.length; k++) { jit += Math.abs(ms[k] - ms[k - 1]); jn++; }
+    if (ms.length > 1) {
+      let sum = 0;
+      for (let k = 1; k < ms.length; k++) sum += Math.abs(ms[k] - ms[k - 1]);
+      jit += sum / (ms.length - 1);
+      jn++;
+    }
     sent += r.s; recv += r.r;
   }
   acc.forEach((a, i) => {
@@ -1483,9 +1502,9 @@ function openPop(p) {
   const d = detail.get(dk);
   const mP50 = metric(T('mP50'), d ? fmtMs(d.p50recent) : '…', T('sWin', fmtMs(st.p50)));
   const mP95 = metric(T('mP95'), fmtMs(st.p95), d && isNum(d.base95) ? T('sBase', fmtMs(d.base95)) : '', it.status === 'jitter' ? 'warn' : '');
-  const mJit = metric(T('mJitter'), fmtMs(st.jitter), T('sJitter'));
-  const mLoss = metric(T('mLoss'), fmtPct(st.loss), T('sBursts', st.bursts || 0), (st.loss || 0) >= 1 ? 'crit' : '');
-  const mAvail = metric(T('mAvail'), d ? fmtPct(d.avail) : '…', T('sAvail'));
+  const mJit = metric(T('mJitter'), (st.jitterEstimate ? '≈' : '') + fmtMs(st.jitter), T('sJitter'));
+  const mLoss = metric(T('mLoss'), (st.lossEstimate ? '≈' : '') + fmtPct(st.loss), T('sBursts', st.bursts || 0), (st.loss || 0) >= 1 ? 'crit' : '');
+  const mAvail = metric(T('mAvail'), d ? (d.estimate ? '≈' : '') + fmtPct(d.avail) : '…', T('sAvail'));
   topBox.append(mP50, mP95, mJit, mLoss, mAvail);
   const acts = el('div', 'acts');
   let peersBox = null;
@@ -1587,7 +1606,7 @@ function openPop(p) {
     const dd = detail.get(dk);
     if (p.pop !== pop || site !== currentSite || !dd) return;
     mP50.querySelector('.v').textContent = fmtMs(dd.p50recent);
-    mAvail.querySelector('.v').textContent = fmtPct(dd.avail);
+    mAvail.querySelector('.v').textContent = (dd.estimate ? '≈' : '') + fmtPct(dd.avail);
     if (isNum(dd.base95)) mP95.querySelector('.s').textContent = T('sBase', fmtMs(dd.base95));
   });
 }
@@ -1600,13 +1619,12 @@ async function loadDetail(name, site, dk) {
       getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=5${nq}`),
       getJSON(`/api/series?target=${encodeURIComponent(name)}&minutes=43200${nq}`)]);
     const ms = (recent.rounds || []).flatMap(r => r.s ? r.ms || [] : []).sort((a, b) => a - b);
-    let lossW = 0, nW = 0; const p95s = [];
+    const loss = hourlyMean(month.buckets, 'loss', 'sent'), p95s = [];
     for (const b of month.buckets || []) {
       const n = b.n || 1;
-      if (isNum(b.loss)) { lossW += b.loss * n; nW += n; }
       if (isNum(b.p95)) p95s.push([b.p95, n]); else if (b.q) p95s.push([b.q[2], n]);
     }
-    detail.set(dk, { at: Date.now(), p50recent: quant(ms, .5), base95: wmed(p95s), avail: nW ? 100 - lossW / nW : undefined });
+    detail.set(dk, { at: Date.now(), p50recent: quant(ms, .5), base95: wmed(p95s), avail: isNum(loss.value) ? 100 - loss.value : undefined, estimate: loss.estimate });
   } catch (e) { /* the card keeps its dashes */ }
 }
 

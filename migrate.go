@@ -27,6 +27,7 @@ var migrations = []func(tx *sql.Tx) error{
 	migrateV5,
 	migrateV6,
 	migrateV7,
+	migrateV8,
 }
 
 func schemaVersion() int { return len(migrations) }
@@ -333,4 +334,13 @@ func backupBeforeUpgrade(db *sql.DB, dir string) error {
 	os.Chmod(path, 0o600)
 	log.Printf("storage: backed up the database before upgrading it (schema %d to %d): %s", v, schemaVersion(), path)
 	return nil
+}
+
+// migrateV8 stores the packets sent and the rounds with a jitter value in each
+// hourly bucket, so means over buckets weight loss by packets and jitter by
+// rounds. Buckets written before it hold NULL: the UI marks those as estimates.
+func migrateV8(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE rounds_hourly ADD COLUMN sent INTEGER;
+ALTER TABLE rounds_hourly ADD COLUMN jitter_n INTEGER;`)
+	return err
 }

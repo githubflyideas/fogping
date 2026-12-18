@@ -45,6 +45,14 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     // Follower: the source of each target, and what can be done with it.
     const f = await openPage(browser, follower + '/#/targets', errors);
     await row(f, 'edge-tokyo').waitFor();
+    await f.setViewportSize({width:390, height:830});
+    assert.equal(await f.evaluate(() => document.documentElement.scrollWidth), 390);
+    await f.setViewportSize({width:1280, height:830});
+    assert.deepEqual(await f.evaluate(() => {
+      const raw = buildModel({tier:'raw', rounds:[{t:1,s:2,r:2,ms:[10,90]}, {t:2,s:4,r:4,ms:[10,10,10,10]}]},0,60,60);
+      const hourly = buildModel({tier:'hourly', buckets:[{n:1,sent:2,loss:0},{n:1,sent:18,loss:100}]},0,7200,60);
+      return [quant([10,90],.5), raw.stats.jitter, hourly.stats.loss];
+    }), [10,40,90]);
     assert.ok(await f.locator('#thOrigin').isVisible(), 'source column on a follower');
     assert.equal(await row(f, 'edge-tokyo').locator('.tag').textContent(), 'leader');
     assert.equal(await row(f, 'office-gw').locator('.tag').textContent(), 'this host');

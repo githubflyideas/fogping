@@ -646,10 +646,15 @@ func bucketizeRounds(rounds []Round) []Bucket {
 			return
 		}
 		b := Bucket{T: curT, N: len(group)}
+		var jitter float64
 		var sent, recv int
 		var ms []float64
 		var maxLoss float64
 		for _, r := range group {
+			if j, ok := roundJitter(r.MS); ok {
+				jitter += j
+				b.JitterN++
+			}
 			sent += r.S
 			recv += r.R
 			if r.B {
@@ -665,18 +670,15 @@ func bucketizeRounds(rounds []Round) []Bucket {
 		if sent > 0 {
 			b.Loss = float64(sent-recv) * 100 / float64(sent)
 		}
+		b.Sent = sent
+		if b.JitterN > 0 {
+			v := round2(jitter / float64(b.JitterN))
+			b.Jitter = &v
+		}
 		b.MaxLoss = &maxLoss
 		if len(ms) > 0 {
 			sort.Float64s(ms)
-			q := func(p float64) float64 {
-				idx := p * float64(len(ms)-1)
-				lo := int(math.Floor(idx))
-				hi := int(math.Ceil(idx))
-				if lo == hi {
-					return ms[lo]
-				}
-				return ms[lo] + (ms[hi]-ms[lo])*(idx-float64(lo))
-			}
+			q := func(p float64) float64 { return pct(ms, math.Round(p*100)) }
 			b.Q = []float64{ms[0], q(0.5), q(0.9), q(0.99), ms[len(ms)-1]}
 			b.Fog = []float64{q(0.1), q(0.25), q(0.5), q(0.75), q(0.9)}
 			p95 := q(0.95)
@@ -686,6 +688,9 @@ func bucketizeRounds(rounds []Round) []Bucket {
 		group = group[:0]
 	}
 	for _, r := range rounds {
+		if r.S == 0 {
+			continue
+		}
 		bt := (r.T / bucketSec) * bucketSec
 		if len(group) == 0 {
 			curT = bt

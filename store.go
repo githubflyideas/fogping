@@ -136,7 +136,7 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { s.Flush(); return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.Flush(), s.db.Close()) }
 
 // EnsureTarget registers a target in the live set (creating a bare row if the name
 // is unknown, which only tests rely on) and replays its last 24h into the ring, so
@@ -364,11 +364,13 @@ type Series struct {
 }
 
 type Bucket struct {
-	T      int64     `json:"t"`
-	Q      []float64 `json:"q,omitempty"` // min,p50,p90,p99,max — absent when every packet was lost
-	Loss   float64   `json:"loss"`        // percent of packets, not rounds
-	N      int       `json:"n"`           // rounds in the bucket
-	Bursts int       `json:"bursts,omitempty"`
+	Sent    int       `json:"sent,omitempty"`
+	JitterN int       `json:"jitter_n,omitempty"`
+	T       int64     `json:"t"`
+	Q       []float64 `json:"q,omitempty"` // min,p50,p90,p99,max — absent when every packet was lost
+	Loss    float64   `json:"loss"`        // percent of packets, not rounds
+	N       int       `json:"n"`           // rounds in the bucket
+	Bursts  int       `json:"bursts,omitempty"`
 	// Fog is p10,p25,p50,p75,p90: the bands of the fog chart. Absent when every
 	// packet was lost, and for buckets rolled up before fogping 1.7.
 	Fog []float64 `json:"fog,omitempty"`
@@ -432,7 +434,7 @@ func (s *Store) queryHourly(ctx context.Context, name string, from, to int64) []
 	// A bucket is stamped with its start, so widen by one bucket to keep the one
 	// that straddles `from`.
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT t,lo,p50,p90,p99,hi,loss_pct,bursts,n,p10,p25,p75,p95,jitter,max_loss FROM rounds_hourly
+		`SELECT t,lo,p50,p90,p99,hi,loss_pct,bursts,n,p10,p25,p75,p95,jitter,max_loss,COALESCE(sent,0),COALESCE(jitter_n,0) FROM rounds_hourly
 		  WHERE target_id=? AND t > ? AND t <= ? ORDER BY t`, id, from-bucketSec, to)
 	if err != nil {
 		log.Printf("query hourly: %v", err)
@@ -445,7 +447,7 @@ func (s *Store) queryHourly(ctx context.Context, name string, from, to int64) []
 		var q [5]sql.NullFloat64
 		var p10, p25, p75, p95, jit, maxLoss sql.NullFloat64
 		if err := rows.Scan(&b.T, &q[0], &q[1], &q[2], &q[3], &q[4], &b.Loss, &b.Bursts, &b.N,
-			&p10, &p25, &p75, &p95, &jit, &maxLoss); err != nil {
+			&p10, &p25, &p75, &p95, &jit, &maxLoss, &b.Sent, &b.JitterN); err != nil {
 			log.Printf("scan hourly: %v", err)
 			break
 		}
@@ -588,8 +590,8 @@ func (s *Store) Rollup(since, horizon int64) error {
 		return err
 	}
 	stmt, err := tx.Prepare(`INSERT OR REPLACE INTO rounds_hourly
-	    (target_id,t,lo,p50,p90,p99,hi,p10,p25,p75,p95,loss_pct,bursts,n,jitter,max_loss)
-	    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+	    (target_id,t,lo,p50,p90,p99,hi,p10,p25,p75,p95,loss_pct,bursts,n,jitter,max_loss,sent,jitter_n)
+	    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		tx.Rollback()
 		return err
@@ -604,7 +606,7 @@ func (s *Store) Rollup(since, horizon int64) error {
 			jit = round2(a.jitSum / float64(a.jitN))
 		}
 		args := append([]any{a.id, a.t}, a.q...)
-		args = append(args, loss, a.burst, a.n, jit, round2(a.maxLoss))
+		args = append(args, loss, a.burst, a.n, jit, round2(a.maxLoss), a.sent, a.jitN)
 		if _, err := stmt.Exec(args...); err != nil {
 			stmt.Close()
 			tx.Rollback()

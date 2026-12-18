@@ -29,11 +29,11 @@ const (
 )
 
 type roundResult struct {
-	Protocol string     `json:"protocol"`
-	Sent     *int       `json:"sent"`
-	Received *int       `json:"received"`
-	MS       *[]float64 `json:"ms"`
-	Error    *string    `json:"error"`
+	Protocol string      `json:"protocol"`
+	Sent     *int        `json:"sent"`
+	Received *int        `json:"received"`
+	MS       *[]*float64 `json:"ms"`
+	Error    *string     `json:"error"`
 }
 
 // parseRoundResult validates one prober answer for a round of `packets` probes
@@ -49,13 +49,9 @@ func parseRoundResult(raw []byte, t int64, packets int) (Round, error) {
 	if len(b) == 0 || b[0] != '{' {
 		return r, coded(codeBadResult, "result is not a JSON object")
 	}
-	dec := json.NewDecoder(bytes.NewReader(b))
 	var res roundResult
-	if err := dec.Decode(&res); err != nil {
+	if err := json.Unmarshal(b, &res); err != nil {
 		return r, coded(codeBadResult, "result is not valid: %v", err)
-	}
-	if dec.More() {
-		return r, coded(codeBadResult, "more than one JSON value")
 	}
 	if res.Protocol != probeProtocol {
 		return r, coded(codeBadProtocol, "protocol must be %q", probeProtocol)
@@ -89,12 +85,19 @@ func parseRoundResult(raw []byte, t int64, packets int) (Round, error) {
 	case len(ms) != rc:
 		return r, coded(codeBadSamples, "ms has %d entries for %d received", len(ms), rc)
 	}
-	for _, v := range ms {
+	for _, sample := range ms {
+		if sample == nil {
+			return r, coded(codeBadSamples, "null sample")
+		}
+		v := *sample
 		if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v > maxRTTms {
 			return r, coded(codeBadSamples, "ms entries must be numbers from 0 to %d", maxRTTms)
 		}
 	}
 	r.S, r.R = s, rc
-	r.MS = append([]float64{}, ms...)
+	r.MS = make([]float64, len(ms))
+	for i, v := range ms {
+		r.MS[i] = *v
+	}
 	return r, nil
 }

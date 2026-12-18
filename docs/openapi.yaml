@@ -1076,6 +1076,8 @@ components:
         t: { type: integer, format: int64 }
         q: { type: array, items: { type: number }, description: "min, p50, p90, p99, max in ms." }
         loss: { type: number, description: Percent of packets lost. }
+        sent: { type: integer, description: Packets sent. Absent for legacy buckets. }
+        jitter_n: { type: integer, description: Rounds with at least two replies. Omitted if zero or unknown. }
         n: { type: integer }
         bursts: { type: integer }
         fog: { type: array, items: { type: number }, description: "p10, p25, p50, p75, p90 in ms. Absent when every packet was lost, and for buckets rolled up before fogping 1.7." }
