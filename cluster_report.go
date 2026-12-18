@@ -125,6 +125,7 @@ func nodeStatus(lastReport, now int64) string {
 }
 
 func (c *Cluster) reportLoop(store *Store, stop <-chan struct{}) {
+	ctx := doneContext(stop)
 	t := time.NewTicker(reportEvery)
 	defer t.Stop()
 	for {
@@ -134,8 +135,8 @@ func (c *Cluster) reportLoop(store *Store, stop <-chan struct{}) {
 		case <-t.C:
 			// Drain a backlog without waiting for the next tick: a full
 			// batch means more is queued behind it.
-			for {
-				n, err := c.reportOnce(store)
+			for ctx.Err() == nil { // checked per batch: a node that left sends nothing more
+				n, err := c.reportOnceContext(ctx, store)
 				if err != nil {
 					log.Printf("cluster: report: %v", err)
 					break
@@ -149,6 +150,13 @@ func (c *Cluster) reportLoop(store *Store, stop <-chan struct{}) {
 }
 
 func (c *Cluster) reportOnce(store *Store) (int, error) {
+	return c.reportOnceContext(context.Background(), store)
+}
+
+func (c *Cluster) reportOnceContext(ctx context.Context, store *Store) (int, error) {
+	if c.left() {
+		return 0, nil
+	}
 	now := time.Now().Unix()
 	floor := now - int64(reportCatchupMax/time.Second)
 	payload, keys, err := store.collectReportBatch(floor, reportBatchMax)
@@ -161,7 +169,7 @@ func (c *Cluster) reportOnce(store *Store) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	req, err := http.NewRequest("POST", c.file.Leader+"/api/cluster/report", bytes.NewReader(raw))
+	req, err := http.NewRequestWithContext(ctx, "POST", c.file.Leader+"/api/cluster/report", bytes.NewReader(raw))
 	if err != nil {
 		return 0, err
 	}

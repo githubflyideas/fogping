@@ -7,16 +7,23 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func standaloneMux(t *testing.T) (http.Handler, *Config) {
+	t.Helper()
+	h, cfg, _ := standaloneMuxStore(t)
+	return h, cfg
+}
+
+func standaloneMuxStore(t *testing.T) (http.Handler, *Config, *Store) {
 	t.Helper()
 	s := newTestStore(t)
 	run := NewRunner(ProbeCfg{IntervalSec: 3600, Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop); run.Stop() })
 	cfg := &Config{Editable: true, DataDir: t.TempDir(), Stop: stop, Reg: loadRegistration(t.TempDir(), testLicenseKeys)}
-	return newMux(cfg, s, run, nil), cfg
+	return newMux(cfg, s, run, nil), cfg, s
 }
 
 func post(h http.Handler, path, body string) *httptest.ResponseRecorder {
@@ -178,4 +185,37 @@ func TestRoleChangeDuringLeaderRequests(t *testing.T) {
 	}
 	close(stop)
 	wg.Wait()
+}
+
+// If leaving fails in the database, the node stays a working follower: its
+// loops are not stopped and the role is unchanged.
+func TestLeaveFailureKeepsAWorkingFollower(t *testing.T) {
+	lh := newClusterHarness(t)
+	if _, err := lh.leader.CreateTarget(tcpTarget("shared")); err != nil {
+		t.Fatal(err)
+	}
+	h, cfg, s := standaloneMuxStore(t)
+	if w := post(h, "/api/cluster/follow", `{"leader":"`+lh.srv.URL+`","code":"`+lh.code(t, "")+`","node_name":"kobe"}`); w.Code != http.StatusOK {
+		t.Fatalf("follow: %d %s", w.Code, w.Body)
+	}
+	c := cfg.cluster()
+	if _, err := s.db.Exec(`CREATE TRIGGER nope BEFORE UPDATE ON targets BEGIN SELECT RAISE(ABORT,'disk trouble'); END;
+	                        CREATE TRIGGER nope2 BEFORE DELETE ON targets BEGIN SELECT RAISE(ABORT,'disk trouble'); END`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 100; i++ { // the first pull runs in the background
+		var n int
+		s.db.QueryRow(`SELECT COUNT(*) FROM targets WHERE origin = 'synced'`).Scan(&n)
+		if n > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	w := post(h, "/api/cluster/leave", `{"synced":"keep"}`)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("leave with a failing database: %d, want 500", w.Code)
+	}
+	if cfg.cluster() != c || c.left() {
+		t.Fatal("a failed leave left a half-stopped follower")
+	}
 }

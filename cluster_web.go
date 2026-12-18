@@ -99,8 +99,8 @@ func (a *webApp) followLeader(w http.ResponseWriter, r *http.Request, _ int64) {
 	}
 	c.file = f
 	a.cfg.setCluster(c)
-	go c.syncLoop(a.store, a.run, c.until(a.cfg.Stop))
-	go c.reportLoop(a.store, c.until(a.cfg.Stop))
+	goBackground(func() { c.syncLoop(a.store, a.run, c.until(a.cfg.Stop)) })
+	goBackground(func() { c.reportLoop(a.store, c.until(a.cfg.Stop)) })
 	log.Printf("cluster: joined %s as %q (from the web UI)", f.Leader, f.NodeName)
 	writeJSON(w, map[string]any{"role": roleFollower, "leader": f.Leader, "node_name": f.NodeName})
 }
@@ -141,16 +141,23 @@ func (a *webApp) leaveCluster(w http.ResponseWriter, r *http.Request, _ int64) {
 		log.Printf("cluster: this host no longer leads (from the web UI); its followers keep probing what they last had")
 		writeJSON(w, map[string]any{"role": "standalone"})
 	default:
-		c.quitOnce.Do(func() { close(c.quit) })
-		c.syncMu.Lock() // no pull is applying now, and none will
+		// Under syncMu no pull is applying. If the database change fails the
+		// node is still a working follower: nothing was stopped yet.
+		c.syncMu.Lock()
 		n, err := a.store.leaveCluster(body.Synced == "keep")
-		c.syncMu.Unlock()
 		if err != nil {
+			c.syncMu.Unlock()
 			internalErr(w, err)
 			return
 		}
+		c.quitOnce.Do(func() { close(c.quit) }) // ends both loops and any request in flight
+		c.syncMu.Unlock()
 		if err := os.Remove(filepath.Join(a.cfg.DataDir, clusterFileName)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			internalErr(w, fmt.Errorf("removing %s: %w", clusterFileName, err))
+			// The targets are already local: run standalone now, and say why
+			// the next start would rejoin.
+			a.cfg.setCluster(nil)
+			a.run.Reload()
+			internalErr(w, fmt.Errorf("left, but could not remove %s (delete it before the next start): %w", clusterFileName, err))
 			return
 		}
 		if err := a.run.Reload(); err != nil {

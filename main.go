@@ -156,11 +156,11 @@ func main() {
 	}
 	stop := make(chan struct{})
 	cfg.Stop = stop
-	go store.flushLoop(stop)
-	go housekeeping(cfg, store, stop)
+	goBackground(func() { store.flushLoop(stop) })
+	goBackground(func() { housekeeping(cfg, store, stop) })
 	if cluster.isFollower() {
-		go cluster.syncLoop(store, run, cluster.until(stop))
-		go cluster.reportLoop(store, cluster.until(stop))
+		goBackground(func() { cluster.syncLoop(store, run, cluster.until(stop)) })
+		goBackground(func() { cluster.reportLoop(store, cluster.until(stop)) })
 	}
 
 	mode := "read-only targets (restart with --edit to change them in the web UI)"
@@ -201,6 +201,11 @@ func main() {
 	cancel()
 	close(stop)
 	run.Stop()
+	// Let the loops finish their current round, request or write. Each is
+	// bounded by its own timeout; past this the store closes regardless.
+	if !waitGroup(&background, 20*time.Second) || !run.Wait(20*time.Second) {
+		log.Printf("shutdown: some loops did not finish in time")
+	}
 	cleanupProbes()
 	if err := store.Close(); err != nil { // final flush; waits for in-flight queries
 		log.Printf("close: %v", err)

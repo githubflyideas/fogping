@@ -363,3 +363,47 @@ func TestHSTSOnlyOverTLS(t *testing.T) {
 		}
 	}
 }
+
+// After Stop nothing restarts the probes (a sync that lands late calls
+// Reload), and Wait sees every loop end.
+func TestRunnerStaysStoppedAndDrains(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.CreateTarget(TargetCfg{Name: "A", Type: typeTCP, Host: "127.0.0.1", Port: 9}); err != nil {
+		t.Fatal(err)
+	}
+	r := NewRunner(ProbeCfg{IntervalSec: 1, Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
+	if err := r.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Targets()) != 1 {
+		t.Fatalf("running before Stop: %d, want 1", len(r.Targets()))
+	}
+	r.Stop()
+	if err := r.Reload(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.Targets()); n != 0 {
+		t.Fatalf("%d probe loops running after Stop and a late Reload", n)
+	}
+	if !r.Wait(5 * time.Second) {
+		t.Fatal("probe loops did not end")
+	}
+}
+
+// A follower that has left sends no more reports, even with a backlog.
+func TestNoReportAfterLeaving(t *testing.T) {
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.Write([]byte(`{"ok":true,"accepted":0,"dropped":0}`))
+	}))
+	defer srv.Close()
+	c := newFollower(clusterFile{Leader: srv.URL, Token: "t"})
+	c.quitOnce.Do(func() { close(c.quit) })
+	if _, err := c.reportOnce(newTestStore(t)); err != nil {
+		t.Fatal(err)
+	}
+	if hits != 0 {
+		t.Fatalf("%d reports sent after leaving", hits)
+	}
+}

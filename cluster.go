@@ -246,10 +246,11 @@ func apiErrorText(status int, body []byte) string {
 // syncLoop pulls the configuration at start, every minute, and whenever a
 // stopped target is resumed.
 func (c *Cluster) syncLoop(store *Store, run *Runner, stop <-chan struct{}) {
+	ctx := doneContext(stop)
 	t := time.NewTicker(syncEvery)
 	defer t.Stop()
 	for {
-		c.syncOnce(store, run)
+		c.syncOnceContext(ctx, store, run)
 		select {
 		case <-stop:
 			return
@@ -271,9 +272,13 @@ func (c *Cluster) requestSync() {
 }
 
 func (c *Cluster) syncOnce(store *Store, run *Runner) {
-	c.syncMu.Lock()
-	defer c.syncMu.Unlock()
-	if c.left() {
+	c.syncOnceContext(context.Background(), store, run)
+}
+
+// syncOnceContext pulls without holding syncMu (leaving must not wait on the
+// network), then applies under it, and only if the node has not left since.
+func (c *Cluster) syncOnceContext(ctx context.Context, store *Store, run *Runner) {
+	if c.left() || ctx.Err() != nil {
 		return
 	}
 	if store.reconcile.Swap(false) {
@@ -281,7 +286,12 @@ func (c *Cluster) syncOnce(store *Store, run *Runner) {
 		c.etag = ""
 		c.mu.Unlock()
 	}
-	cfg, changed, err := c.pull()
+	cfg, changed, err := c.pull(ctx)
+	c.syncMu.Lock()
+	defer c.syncMu.Unlock()
+	if c.left() || ctx.Err() != nil {
+		return
+	}
 	now := time.Now().Unix()
 	c.mu.Lock()
 	c.status.LastAttempt = now
@@ -324,9 +334,9 @@ func (c *Cluster) syncOnce(store *Store, run *Runner) {
 }
 
 // pull fetches the configuration. changed is false for a 304.
-func (c *Cluster) pull() (leaderConfig, bool, error) {
+func (c *Cluster) pull(ctx context.Context) (leaderConfig, bool, error) {
 	var cfg leaderConfig
-	req, err := http.NewRequest("GET", c.file.Leader+"/api/cluster/config", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", c.file.Leader+"/api/cluster/config", nil)
 	if err != nil {
 		return cfg, false, err
 	}
@@ -505,4 +515,15 @@ func clusterTransport() *http.Transport {
 	t.DialContext = (&net.Dialer{Timeout: 10 * time.Second, Control: guardConnect}).DialContext
 	t.MaxResponseHeaderBytes = 64 << 10
 	return t
+}
+
+// doneContext is a context cancelled when stop closes, so a request in flight
+// ends with the loop instead of running out its timeout.
+func doneContext(stop <-chan struct{}) context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-stop
+		cancel()
+	}()
+	return ctx
 }

@@ -4,6 +4,7 @@ import (
 	"log"
 	"sort"
 	"sync"
+	"time"
 )
 
 // Runner owns the set of running probe loops, keyed by target id. Every change
@@ -16,6 +17,8 @@ type Runner struct {
 	store    *Store
 	det      *Detector
 	live     map[int64]liveTarget
+	stopped  bool           // after Stop nothing starts again
+	loops    sync.WaitGroup // running probe loops
 }
 
 type liveTarget struct {
@@ -42,6 +45,9 @@ func (r *Runner) Reload() error {
 func (r *Runner) apply(fresh []TargetCfg) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.stopped {
+		return // shutting down: a late sync must not restart probes
+	}
 	want := map[int64]TargetCfg{}
 	for _, t := range fresh {
 		want[t.ID] = t
@@ -76,7 +82,11 @@ func (r *Runner) apply(fresh []TargetCfg) {
 		}
 		stop := make(chan struct{})
 		r.live[id] = liveTarget{cfg: t, stop: stop}
-		go probeLoop(t, r.probe, r.store, r.det, stop)
+		r.loops.Add(1)
+		go func() {
+			defer r.loops.Done()
+			probeLoop(t, r.probe, r.store, r.det, stop)
+		}()
 		log.Printf("[%s] probing %s", t.Name, targetAddr(t))
 	}
 }
@@ -88,9 +98,40 @@ func (r *Runner) Stop() {
 	defer r.reloadMu.Unlock()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.stopped = true
 	for id, lt := range r.live {
 		close(lt.stop)
 		delete(r.live, id)
+	}
+}
+
+// Wait waits up to d for the probe loops Stop ended to return, so their last
+// rounds are in the store before it closes.
+func (r *Runner) Wait(d time.Duration) bool { return waitGroup(&r.loops, d) }
+
+// background counts the long-lived goroutines main and the web UI start
+// (flush, housekeeping, cluster loops), so shutdown can wait for them.
+var background sync.WaitGroup
+
+func goBackground(f func()) {
+	background.Add(1)
+	go func() {
+		defer background.Done()
+		f()
+	}()
+}
+
+func waitGroup(wg *sync.WaitGroup, d time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		return false
 	}
 }
 

@@ -297,7 +297,7 @@ func TestFollowerPullsTheConfiguration(t *testing.T) {
 	}
 
 	// Unchanged: a 304, nothing applied. The leader now sees the applied revision.
-	if _, changed, err := c.pull(); err != nil || changed {
+	if _, changed, err := c.pull(context.Background()); err != nil || changed {
 		t.Fatalf("unchanged pull: changed=%v err=%v", changed, err)
 	}
 	nodes, _ = h.leader.clusterNodes()
@@ -348,7 +348,7 @@ func TestFollowerRefusesRedirects(t *testing.T) {
 	}))
 	defer bounce.Close()
 	c := newFollower(clusterFile{Leader: bounce.URL, Token: "t"})
-	_, _, err := c.pull()
+	_, _, err := c.pull(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "redirect") || leaked {
 		t.Fatalf("redirect: err=%v leaked=%v", err, leaked)
 	}
