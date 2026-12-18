@@ -57,6 +57,8 @@ mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/
 docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
 ```
 
+> Docker 镜像已停止更新，停留在 fogping 1.5.1。要用最新版本，请使用上面的二进制文件。
+
 ## 多点监测
 
 一个 fogping 从一个地点进行测量。要**从多个地点**监测相同的服务，在每个

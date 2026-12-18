@@ -62,6 +62,8 @@ mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/
 docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
 ```
 
+> Образ Docker больше не обновляется: он остаётся на fogping 1.5.1. Для текущей версии используйте бинарный файл выше.
+
 ## Мониторинг из нескольких точек
 
 Один fogping измеряет из одного места. Чтобы следить за одними и теми же

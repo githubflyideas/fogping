@@ -64,6 +64,8 @@ connexion, ou `--edit` et une connexion, à la fin quand vous arrivez à ces
 docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
 ```
 
+> L’image Docker n’est plus mise à jour : elle reste à fogping 1.5.1. Pour la version actuelle, utilisez le binaire ci-dessus.
+
 ## Surveillance multipoint
 
 Un fogping mesure depuis un seul endroit. Pour surveiller les mêmes

@@ -61,6 +61,8 @@ login, at the end when you reach those steps:
 docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
 ```
 
+> The Docker image is no longer updated: it stays at fogping 1.5.1. Use the binary above for the current version.
+
 ## Multi-point monitoring
 
 One fogping measures from one place. To watch the same services **from

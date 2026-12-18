@@ -22,6 +22,11 @@
 
 ## Docker
 
+> **The image is no longer updated: it stays at fogping 1.5.1**, and options described
+> elsewhere in this guide may be missing from it. For the current version use the
+> [binary](#install). The `Dockerfile` still builds the current version if you want
+> your own image: `docker build -t fogping .`
+
 Images for linux/amd64, arm64 and arm/v7 (Raspberry Pi, NAS, RouterOS). Data lives in `/data`.
 
 ```bash

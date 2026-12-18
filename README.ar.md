@@ -58,6 +58,8 @@ mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/
 docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_data:/data githubflyideas/fogping:latest
 ```
 
+> لم تعد صورة Docker تُحدَّث: تبقى على fogping 1.5.1. للإصدار الحالي استخدم الملف التنفيذي أعلاه.
+
 ## المراقبة متعددة النقاط
 
 fogping واحد يقيس من مكان واحد. لمراقبة الخدمات نفسها **من عدة
