@@ -3,6 +3,14 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## Unreleased
+
+- Renaming several targets in one change (a chain such as B to C and A to
+  B, a swap, or a cluster sync that does either) no longer lets one
+  target's rounds land in another target's history. Renames were applied
+  one at a time in map order, so a rename could pick up an id that another
+  target still held under that name.
+
 ## 1.8.11 - 2026-12-18
 
 - Cluster token checks are rate-limited before the token is looked up:

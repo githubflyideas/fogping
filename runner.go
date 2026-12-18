@@ -52,6 +52,11 @@ func (r *Runner) apply(fresh []TargetCfg) {
 	for _, t := range fresh {
 		want[t.ID] = t
 	}
+	// Removals go first and renames are applied as one batch: the store keys
+	// its live state by name, so doing them one by one in map order could let
+	// a rename land on a name another target still held (A->B before B->C, or
+	// B renamed to the name of a target removed later in the loop).
+	renames := map[string]string{}
 	for id, lt := range r.live {
 		t, ok := want[id]
 		if ok && sameTarget(t, lt.cfg) {
@@ -68,10 +73,11 @@ func (r *Runner) apply(fresh []TargetCfg) {
 			r.store.RemoveTarget(lt.cfg.Name)
 			log.Printf("[%s] target removed (history kept)", lt.cfg.Name)
 		case t.Name != lt.cfg.Name:
-			r.store.RenameTarget(lt.cfg.Name, t.Name)
+			renames[lt.cfg.Name] = t.Name
 			log.Printf("[%s] renamed to %q", lt.cfg.Name, t.Name)
 		}
 	}
+	r.store.RenameTargets(renames)
 	for id, t := range want {
 		if _, ok := r.live[id]; ok {
 			continue

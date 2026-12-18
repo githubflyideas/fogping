@@ -122,3 +122,34 @@ func TestWebWriteGates(t *testing.T) {
 		t.Fatalf("duplicate create should 409, got %d", w.Code)
 	}
 }
+
+// Regression: a chain (B->C, A->B) or a swap applied in one reload must keep
+// each target on its own row. Renaming one at a time in map order could give
+// C the id of A, so C's rounds were written into A's history.
+func TestRunnerChainedRenameKeepsIDs(t *testing.T) {
+	for i := 0; i < 20; i++ {
+		s, _ := NewStore(t.TempDir(), nil)
+		a, _ := s.CreateTarget(TargetCfg{Name: "A", Type: "tcp", Host: "127.0.0.1", Port: 1, IntervalSec: 3600})
+		b, _ := s.CreateTarget(TargetCfg{Name: "B", Type: "tcp", Host: "127.0.0.1", Port: 2, IntervalSec: 3600})
+		r := NewRunner(ProbeCfg{Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
+		r.Reload()
+		b.Name = "C"
+		if _, err := s.UpdateTarget(b); err != nil {
+			t.Fatal(err)
+		}
+		a.Name = "B"
+		if _, err := s.UpdateTarget(a); err != nil {
+			t.Fatal(err)
+		}
+		r.Reload()
+		s.mu.RLock()
+		gotB, gotC := s.ids["B"], s.ids["C"]
+		_, stale := s.ids["A"]
+		s.mu.RUnlock()
+		r.Stop()
+		s.Close()
+		if gotB != a.ID || gotC != b.ID || stale {
+			t.Fatalf("run %d: ids B=%d (want %d) C=%d (want %d), A still live: %v", i, gotB, a.ID, gotC, b.ID, stale)
+		}
+	}
+}

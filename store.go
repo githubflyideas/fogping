@@ -199,21 +199,35 @@ func (s *Store) RemoveTarget(name string) {
 	}
 }
 
-// RenameTarget moves the live state to a new name. History follows automatically:
-// rows are keyed by target_id, and the id doesn't change on rename.
-func (s *Store) RenameTarget(old, new string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	id, ok := s.ids[old]
-	if !ok {
+// RenameTargets moves the live state of several targets to new names at once.
+// History follows automatically: rows are keyed by target_id, and the id
+// doesn't change on rename. Every old name is let go before any new one is
+// taken, so a chain or a swap in one reload (B->C and A->B) cannot hand one
+// target's id to another, whatever order the map yields them in.
+func (s *Store) RenameTargets(renames map[string]string) {
+	if len(renames) == 0 {
 		return
 	}
-	s.ids[new], s.rings[new] = id, s.rings[old]
-	delete(s.ids, old)
-	delete(s.rings, old)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	type live struct {
+		id   int64
+		ring []Round
+	}
+	moved := make(map[string]live, len(renames))
+	for old := range renames {
+		if id, ok := s.ids[old]; ok {
+			moved[old] = live{id, s.rings[old]}
+			delete(s.ids, old)
+			delete(s.rings, old)
+		}
+	}
+	for old, l := range moved {
+		s.ids[renames[old]], s.rings[renames[old]] = l.id, l.ring
+	}
 	for i, n := range s.names {
-		if n == old {
-			s.names[i] = new
+		if _, ok := moved[n]; ok {
+			s.names[i] = renames[n]
 		}
 	}
 }
