@@ -54,10 +54,10 @@ func TestSecurityHeadersEverywhere(t *testing.T) {
 	defer s.Close()
 	run := NewRunner(ProbeCfg{Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
 	do := func(h http.Handler, method, path, body, cookie string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "http://fp.local"+path, strings.NewReader(body))
+		req := httptest.NewRequest(method, "http://127.0.0.1:8518"+path, strings.NewReader(body))
 		if body != "" {
 			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Origin", "http://fp.local")
+			req.Header.Set("Origin", "http://127.0.0.1:8518")
 		}
 		if cookie != "" {
 			req.Header.Set("Cookie", "fogping_session="+cookie)

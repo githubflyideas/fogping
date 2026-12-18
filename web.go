@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -350,6 +351,10 @@ func (a *webApp) write(h func(w http.ResponseWriter, r *http.Request, id int64))
 			jsonErr(w, http.StatusForbidden, "cross-origin request refused")
 			return
 		}
+		if len(a.users) == 0 && !literalHost(r.Host) {
+			jsonErr(w, http.StatusForbidden, "without a login, changes are accepted only at localhost or an IP address; set a login to edit through a host name")
+			return
+		}
 		id, ok := pathID(w, r)
 		if !ok {
 			return
@@ -547,6 +552,31 @@ func sameOrigin(r *http.Request) bool {
 	}
 	// A page served over TLS is not written to from a plain-http origin.
 	return !viaTLS(r) || u.Scheme == "https"
+}
+
+// literalHost reports whether a Host header names this machine by an IP
+// address or as localhost. Without a login, a write is the only thing that
+// checks it: a page on a domain the attacker controls can rebind that domain
+// to 127.0.0.1 (DNS rebinding), and its requests then carry an Origin equal to
+// their Host, so sameOrigin alone lets them through to an editable instance
+// that trusts everyone. The Host such a page sends is always its own domain
+// name, never an IP literal or localhost, so refusing names closes that path
+// while every way of opening the UI directly still works. An empty Host
+// (HTTP/1.0 tools) is not a browser and passes.
+func literalHost(hostport string) bool {
+	if hostport == "" {
+		return true
+	}
+	h := hostport
+	if host, _, err := net.SplitHostPort(hostport); err == nil {
+		h = host
+	}
+	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	_, err := netip.ParseAddr(h)
+	return err == nil
 }
 
 // viaTLS reports whether the browser reached us over HTTPS: directly, or

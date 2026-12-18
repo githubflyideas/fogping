@@ -232,3 +232,46 @@ func TestSeriesPeersOmitsSeriesWhenNoTarget(t *testing.T) {
 		t.Fatalf("expected series omitted when has_target=false, got %v", raw.Peers[0]["series"])
 	}
 }
+
+// DNS rebinding: a page on an attacker's domain that resolves to 127.0.0.1
+// sends Origin and Host both set to that domain, so sameOrigin passes. Without
+// a login, writes must then still be refused unless the Host is an IP literal
+// or localhost; with a login the session cookie never reaches such a domain.
+func TestWritesWithoutLoginRefuseDomainHosts(t *testing.T) {
+	s, _ := NewStore(t.TempDir(), nil)
+	defer s.Close()
+	run := NewRunner(ProbeCfg{Packets: 1, TimeoutMs: 50}, s, NewDetector(s))
+	h := newMux(&Config{Editable: true, Listen: "127.0.0.1:8518"}, s, run, nil)
+	body := `{"name":"x","type":"tcp","host":"127.0.0.1","port":1,"interval_sec":3600}`
+	for _, tc := range []struct {
+		host string
+		want int
+	}{
+		{"evil.example:8518", http.StatusForbidden},
+		{"fogping.lan", http.StatusForbidden},
+		{"localhost:8518", http.StatusOK},
+		{"127.0.0.1:8518", http.StatusOK},
+		{"[::1]:8518", http.StatusOK},
+		{"192.168.1.20:8518", http.StatusOK},
+	} {
+		req := httptest.NewRequest("POST", "/api/targets", strings.NewReader(strings.Replace(body, `"x"`, `"`+strings.NewReplacer(":", "", "[", "", "]", "", ".", "").Replace(tc.host)+`"`, 1)))
+		req.Host = tc.host
+		req.Header.Set("Origin", "http://"+tc.host)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != tc.want {
+			t.Errorf("Host %s: got %d, want %d (%s)", tc.host, w.Code, tc.want, w.Body)
+		}
+	}
+	for _, hp := range []string{"", "localhost", "LOCALHOST:1", "10.0.0.1", "[fe80::1]:80"} {
+		if !literalHost(hp) {
+			t.Errorf("literalHost(%q) = false", hp)
+		}
+	}
+	for _, hp := range []string{"evil.example", "localhost.evil.example:80", "127.0.0.1.nip.io", "1.2.3.4.evil"} {
+		if literalHost(hp) {
+			t.Errorf("literalHost(%q) = true", hp)
+		}
+	}
+}

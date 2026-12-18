@@ -109,7 +109,7 @@ func TestSeriesRangeParamsAreChecked(t *testing.T) {
 func TestSessionCookieSecureBehindTLS(t *testing.T) {
 	h := authTestMux(t)
 	login := func(proto string) string {
-		req := httptest.NewRequest("POST", "http://fp.local/api/login", strings.NewReader(`{"User":"admin","Pass":"right"}`))
+		req := httptest.NewRequest("POST", "http://127.0.0.1:8518/api/login", strings.NewReader(`{"User":"admin","Pass":"right"}`))
 		req.Header.Set("Content-Type", "application/json")
 		if proto != "" {
 			req.Header.Set("X-Forwarded-Proto", proto)
@@ -127,13 +127,13 @@ func TestSessionCookieSecureBehindTLS(t *testing.T) {
 }
 
 func TestSameOriginSchemeBehindTLS(t *testing.T) {
-	r := httptest.NewRequest("POST", "http://fp.local/api/x", nil)
+	r := httptest.NewRequest("POST", "http://127.0.0.1:8518/api/x", nil)
 	r.Header.Set("X-Forwarded-Proto", "https")
-	r.Header.Set("Origin", "http://fp.local")
+	r.Header.Set("Origin", "http://127.0.0.1:8518")
 	if sameOrigin(r) {
 		t.Error("a plain-http origin was accepted on a page served over TLS")
 	}
-	r.Header.Set("Origin", "https://fp.local")
+	r.Header.Set("Origin", "https://127.0.0.1:8518")
 	if !sameOrigin(r) {
 		t.Error("the https origin was refused")
 	}

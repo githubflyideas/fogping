@@ -17,7 +17,7 @@ func TestWebTargetsExportImport(t *testing.T) {
 		{"name":"b","type":"ping","host":"127.0.0.1","interval":3600},
 		{"name":"bad","type":"tcp","host":"127.0.0.1"}]}`
 	do := func(h http.Handler, method, path, ct, origin, body, cookie string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest(method, "http://fp.local"+path, strings.NewReader(body))
+		req := httptest.NewRequest(method, "http://127.0.0.1:8518"+path, strings.NewReader(body))
 		if ct != "" {
 			req.Header.Set("Content-Type", ct)
 		}
@@ -63,14 +63,14 @@ func TestWebTargetsExportImport(t *testing.T) {
 		t.Fatalf("future version must be 400, got %d", w.Code)
 	}
 
-	w := do(rw, "POST", "/api/targets/import?dry_run=1", "application/json", "http://fp.local", file, "")
+	w := do(rw, "POST", "/api/targets/import?dry_run=1", "application/json", "http://127.0.0.1:8518", file, "")
 	if p := plan(w); w.Code != 200 || !p.DryRun || len(p.Add) != 2 || len(p.Invalid) != 1 || p.Imported != 0 {
 		t.Fatalf("dry run: %d %s", w.Code, w.Body)
 	}
 	if len(run.Targets()) != 0 {
 		t.Fatal("dry run changed the target list")
 	}
-	w = do(rw, "POST", "/api/targets/import", "application/json", "http://fp.local", file, "")
+	w = do(rw, "POST", "/api/targets/import", "application/json", "http://127.0.0.1:8518", file, "")
 	if p := plan(w); w.Code != 200 || p.Imported != 2 {
 		t.Fatalf("import: %d %s", w.Code, w.Body)
 	}

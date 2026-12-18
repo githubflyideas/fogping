@@ -103,7 +103,7 @@ func apiHarness(t *testing.T) (http.Handler, string, int64) {
 }
 
 func apiCall(h http.Handler, method, path, body, session, bearer string) *httptest.ResponseRecorder {
-	req := httptest.NewRequest(method, "http://fp.local"+path, strings.NewReader(body))
+	req := httptest.NewRequest(method, "http://127.0.0.1:8518"+path, strings.NewReader(body))
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
