@@ -2,21 +2,33 @@
 
 <p align="center">🌐 <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.fr.md">Français</a> · <a href="README.ru.md">Русский</a></p>
 
-> ### A SmokePing-like network latency tool.
-> **One binary, embedded SQLite, Web UI — just download and run.**
->
-> *🚫 No Perl. No RRDtool. No Web Server. No Config Files.*
+<p align="center"><strong>SmokePing-style latency and packet-loss graphs from a single binary.</strong><br>
+A 4.5 MB download: run it and open the browser. No Perl, no RRDtool, no web server, no config files.</p>
 
-<br>
+<p align="center"><a href="https://githubflyideas.github.io/fogping/"><strong>▶ Live demo</strong></a> · <a href="#quick-start">Quick start</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="docs/CLUSTER.md">Clusters</a></p>
 
-### ▶ [Try the live demo (read-only, simulated data)](https://githubflyideas.github.io/fogping/)
+<a href="https://githubflyideas.github.io/fogping/"><img src="docs/images/fogping-dashboard.png" alt="The fogping dashboard: per-target latency bands (p10–p90, p25–p75), the median line, a loss strip under each chart, and jitter and loss events marked on the timeline." width="1376"></a>
 
-<br>
+<sub>The live demo, with simulated data. Every chart is one target: the shaded bands are the spread of round-trip times, the line is the median, and the strip below is packet loss.</sub>
 
+## Why fogping
 
-<img width="1280" height="720" alt="fogping — a SmokePing-like network latency tool. One binary, embedded SQLite, Web UI." src="docs/images/fogping-hero.gif" />
+- **See the whole distribution, not one number.** Every minute fogping sends 20 probes to each target (by default), so a link that is fast on average but spiky shows up as wide bands even when its average looks fine.
+- **Loss and jitter are marked for you.** Loss bursts and jitter changes are drawn on the chart and listed under Anomalies.
+- **ICMP, TCP and HTTP out of the box;** DNS, LDAP, SMTP, SSH and traceroute as [plugins](plugins/README.md).
+- **One file to run, one file of data.** History stays in an embedded SQLite file for up to 93 days. Nothing else to install or back up.
+- **Compare sites on one page.** Run fogping in several places as a [cluster](docs/CLUSTER.md) and see the same target from each of them side by side.
 
+| | fogping | SmokePing | Uptime Kuma | gping |
+|---|---|---|---|---|
+| Latency spread over time ("smoke") | ✅ | ✅ | one line | live only |
+| Install | one binary | Perl, RRDtool, web server | Node.js or Docker | one binary |
+| Web UI | built in | CGI | built in | terminal |
+| History | 93 days, SQLite | RRD files | database | none |
+| Several vantage points | built-in cluster | master/slave | — | — |
+| Alerts | not yet ([Zabbix endpoint](docs/ZABBIX.md)) | ✅ | ✅ | — |
 
+fogping answers "how good is this link, and since when", not "is it up". If you mainly want an alert when a site goes down, Uptime Kuma is the better fit today.
 
 ## Quick start
 
@@ -64,14 +76,17 @@ docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_da
 
 > The first command builds the image from the current source. The image on Docker Hub is no longer updated (it stays at fogping 1.5.1); do not use it.
 
-## Multi-point monitoring
+## Several locations
 
-One fogping measures from one place. To watch the same services **from
-several locations**, run one fogping per location and let **Zabbix**
-pull them together — no master/slave pairing to configure: Zabbix polls
-each fogping's read-only stats endpoint once a minute and does the
-aggregation, dashboards and alerting. **[A complete worked example —
-three sites, every step](docs/ZABBIX.md)**.
+One fogping measures from where it runs. To watch the same targets from
+several places, start one fogping as the **leader** and join the others to it
+as **followers**: they pull its target list, probe from where they are, and
+report back, so one page compares the sites. A cluster of up to 3 nodes needs
+nothing more; larger ones take a [registration key](docs/REGISTRATION.md).
+**[How to set one up](docs/CLUSTER.md)**.
+
+Already running Zabbix? Each fogping also has a read-only stats endpoint that
+Zabbix can poll instead: **[a worked example with three sites](docs/ZABBIX.md)**.
 
 ## Going live
 

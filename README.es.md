@@ -14,7 +14,7 @@
 <br>
 
 
-<img width="1280" height="720" alt="fogping — una herramienta de latencia de red al estilo de SmokePing. Un solo binario, SQLite integrado, interfaz web." src="docs/images/fogping-hero.gif" />
+<a href="https://githubflyideas.github.io/fogping/"><img alt="fogping — una herramienta de latencia de red al estilo de SmokePing. Un solo binario, SQLite integrado, interfaz web." src="docs/images/fogping-dashboard.png" width="1376"></a>
 
 
 
