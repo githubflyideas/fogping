@@ -95,10 +95,6 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     assert.match(await l.locator('#codeCmd').textContent(), /^FOGPING_JOIN_CODE='[a-z2-7]{26}' \.\/fogping --join=http:\/\/127\.0\.0\.1:\d+ --node-name=NAME$/);
     assert.match(await l.locator('#codeOnce').textContent(), /2 join/);
     assert.equal(await l.evaluate(() => JSON.stringify(localStorage)).then(s => /FOGPING_JOIN_CODE|[a-z2-7]{26}/.test(s)), false, 'the code is not stored');
-    await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).getByRole('button', {name: 'Revoke'}).click();
-    await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).locator('.tag', {hasText: 'revoked'}).waitFor();
-    assert.match(await l.locator('#clInfo').textContent(), /1 \/ 3/);
-
     await l.goto(leader + '/#/');
     // Switching to a site whose summary fails shows nothing, not the last site's numbers.
     await l.waitForFunction(() => sites.some(x => !x.self));
@@ -110,7 +106,14 @@ test('follower and leader show and drive the cluster', {timeout: 180000}, async 
     assert.equal(await l.evaluate(() => summary.targets.length), 0, 'another site\'s targets under this site');
     await l.unroute(/\/api\/summary\?.*node=/);
     await l.evaluate(() => setSite(0));
+    await l.waitForFunction(() => summaryOK && currentSite === 0); // the failed requests are over
+    await l.waitForTimeout(200);
     errors.splice(before); // the 500 above is the point of the check
+    await l.goto(leader + '/#/settings/cluster');
+    await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).waitFor();
+    await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).getByRole('button', {name: 'Revoke'}).click();
+    await l.locator('#clNodeRows tr', {hasText: 'sh-01'}).locator('.tag', {hasText: 'revoked'}).waitFor();
+    assert.match(await l.locator('#clInfo').textContent(), /1 \/ 3/);
 
     assert.deepEqual(errors, []);
   } finally {
