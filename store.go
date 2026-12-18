@@ -41,9 +41,14 @@ type Store struct {
 	dir   string
 	ids   map[string]int64 // target name -> row id
 	rings map[string][]Round
-	names []string
-	total uint64
-	start time.Time
+	// ringFrom[name] is the time from which rings[name] holds every round of
+	// that target (set by replay, raised as the ring is trimmed). A Recent
+	// window starting at or after it is answered from memory.
+	ringFrom map[string]int64
+	rawReads atomic.Int64 // queryRaw calls; lets a test see the fast path
+	names    []string
+	total    uint64
+	start    time.Time
 
 	flushMu sync.Mutex // one Flush at a time, from taking the batch to committing it
 	wmu     sync.Mutex // guards pending
@@ -149,12 +154,13 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 		}
 	}()
 	s := &Store{
-		ro:    ro,
-		db:    db,
-		dir:   dir,
-		ids:   map[string]int64{},
-		rings: map[string][]Round{},
-		start: time.Now(),
+		ro:       ro,
+		db:       db,
+		dir:      dir,
+		ids:      map[string]int64{},
+		rings:    map[string][]Round{},
+		ringFrom: map[string]int64{},
+		start:    time.Now(),
 	}
 	for _, t := range targets {
 		if err := s.EnsureTarget(t); err != nil {
@@ -191,6 +197,7 @@ func (s *Store) EnsureTarget(t TargetCfg) error {
 	s.mu.Lock()
 	s.ids[t.Name] = id
 	s.rings[t.Name] = nil
+	delete(s.ringFrom, t.Name) // incomplete until replay
 	s.names = append(s.names, t.Name)
 	s.mu.Unlock()
 	s.replay(t.Name)
@@ -202,6 +209,7 @@ func (s *Store) RemoveTarget(name string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.rings, name)
+	delete(s.ringFrom, name)
 	delete(s.ids, name)
 	for i, n := range s.names {
 		if n == name {
@@ -230,6 +238,8 @@ func (s *Store) RenameTargets(renames map[string]string) {
 		newName string
 		id      int64
 		ring    []Round
+		from    int64
+		hasFrom bool
 	}
 	var moved []saved
 	for old, nw := range renames {
@@ -240,13 +250,18 @@ func (s *Store) RenameTargets(renames map[string]string) {
 		if !ok {
 			continue
 		}
-		moved = append(moved, saved{newName: nw, id: id, ring: s.rings[old]})
+		from, hasFrom := s.ringFrom[old]
+		moved = append(moved, saved{newName: nw, id: id, ring: s.rings[old], from: from, hasFrom: hasFrom})
 		delete(s.ids, old)
 		delete(s.rings, old)
+		delete(s.ringFrom, old)
 	}
 	for _, m := range moved {
 		s.ids[m.newName] = m.id
 		s.rings[m.newName] = m.ring
+		if m.hasFrom {
+			s.ringFrom[m.newName] = m.from
+		}
 	}
 	for i, n := range s.names {
 		if nw, ok := renames[n]; ok {
@@ -294,6 +309,9 @@ func (s *Store) Append(name string, r Round) error {
 		ring := append(s.rings[name], r)
 		if len(ring) > ringCap {
 			ring = append([]Round(nil), ring[len(ring)-ringCap:]...)
+			if f, ok := s.ringFrom[name]; ok && ring[0].T > f {
+				s.ringFrom[name] = ring[0].T
+			}
 		}
 		s.rings[name] = ring
 		s.total++
@@ -385,13 +403,28 @@ func (s *Store) Flush() error {
 
 // replay rebuilds one target's in-memory ring from its last 24h.
 func (s *Store) replay(name string) {
-	rounds := s.queryRaw(context.Background(), name, time.Now().Add(-24*time.Hour).Unix(), time.Now().Unix())
-	if len(rounds) > ringCap {
-		rounds = rounds[len(rounds)-ringCap:]
-	}
+	from := time.Now().Add(-24 * time.Hour).Unix()
+	rounds := s.queryRaw(context.Background(), name, from, time.Now().Unix()+3600)
 	s.mu.Lock()
 	if _, ok := s.ids[name]; ok {
+		// Rounds appended while the query ran are in the ring, maybe not yet
+		// in the database: keep them.
+		seen := make(map[int64]bool, len(rounds))
+		for _, r := range rounds {
+			seen[r.T] = true
+		}
+		for _, r := range s.rings[name] {
+			if !seen[r.T] {
+				rounds = append(rounds, r)
+			}
+		}
+		sort.Slice(rounds, func(i, j int) bool { return rounds[i].T < rounds[j].T })
+		if len(rounds) > ringCap {
+			rounds = append([]Round(nil), rounds[len(rounds)-ringCap:]...)
+			from = rounds[0].T
+		}
 		s.rings[name] = rounds
+		s.ringFrom[name] = from
 	}
 	s.mu.Unlock()
 	if len(rounds) > 0 {
@@ -403,7 +436,18 @@ func (s *Store) replay(name string) {
 // is count-capped, so at fast intervals it holds far less than 24h; reading
 // only it made "24h" statistics silently cover a few hours. The database
 // holds the full window: read it, then merge ring rounds not yet flushed.
+// When the ring is known to hold everything since the window's start, it
+// answers alone.
 func (s *Store) Recent(name string, since int64) []Round {
+	s.mu.RLock()
+	if f, ok := s.ringFrom[name]; ok && since >= f {
+		ring := s.rings[name]
+		i := sort.Search(len(ring), func(i int) bool { return ring[i].T >= since })
+		out := append([]Round(nil), ring[i:]...)
+		s.mu.RUnlock()
+		return out
+	}
+	s.mu.RUnlock()
 	out := s.queryRaw(context.Background(), name, since, time.Now().Unix()+3600)
 	s.mu.RLock()
 	ring := s.rings[name]
@@ -466,6 +510,7 @@ func (s *Store) targetID(name string) (int64, bool) {
 }
 
 func (s *Store) queryRaw(ctx context.Context, name string, from, to int64) []Round {
+	s.rawReads.Add(1)
 	id, ok := s.targetID(name)
 	if !ok {
 		return []Round{}
