@@ -146,10 +146,19 @@ func (a *syncApplier) apply(t TargetCfg) error {
 		return nil // stopped here: the leader's changes wait until it is resumed
 	}
 	if o := a.byName[t.Name]; o != nil && o != r {
-		if r != nil || o.active || o.stopped || a.want[o.uid] {
+		// A synced target the leader no longer sends gives its name up in this
+		// same revision (dropMissing would deactivate it after the loop), so a
+		// new target under that name takes its row, as it would a deleted one.
+		// Refusing it instead would leave neither probed until the leader's
+		// next revision, since the ETag of this one is kept.
+		replaced := r == nil && o.origin == originSynced && o.active && !o.stopped && !a.want[o.uid]
+		if !replaced && (r != nil || o.active || o.stopped || a.want[o.uid]) {
 			return a.conflict(t, r, nameHolder(o, a.want[o.uid]))
 		}
-		r = o // a deleted row under this name: reuse it and its history
+		if replaced {
+			a.res.Removed++
+		}
+		r = o // a deleted (or replaced) row under this name: reuse it and its history
 	}
 	if r == nil {
 		res, err := a.tx.Exec(`INSERT INTO targets(uid,name,type,host,port,pace,interval_sec,options,grp,origin,active,stopped)

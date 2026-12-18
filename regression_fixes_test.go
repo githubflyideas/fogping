@@ -200,3 +200,34 @@ func TestStripIPv4Header(t *testing.T) {
 		t.Fatalf("24-byte header with options: ok=%v len=%d", ok, len(payload))
 	}
 }
+
+// Regression: when one revision drops a synced target and sends a new one
+// under the same name (another uid), the new one is applied at once instead
+// of being reported as a clash with the target being dropped, which left
+// neither probed until the leader's next revision.
+func TestSyncReplacesTargetUnderTheSameName(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.applyLeaderConfig(leaderConfig{Protocol: 1, Targets: []wireTarget{wire('a', "x")}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.applyLeaderConfig(leaderConfig{Protocol: 1, Targets: []wireTarget{wire('b', "x")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Conflicts) != 0 {
+		t.Fatalf("conflicts: %+v", res.Conflicts)
+	}
+	var uid string
+	var active int
+	if err := s.db.QueryRow(`SELECT uid, active FROM targets WHERE name='x'`).Scan(&uid, &active); err != nil {
+		t.Fatal(err)
+	}
+	if uid != wire('b', "x").UID || active != 1 {
+		t.Fatalf("x is uid %s active %d, want the new target active", uid, active)
+	}
+	var n int
+	s.db.QueryRow(`SELECT COUNT(*) FROM targets WHERE active=1`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("%d active targets, want 1", n)
+	}
+}
