@@ -193,11 +193,16 @@ func (c *Cluster) reportOnceContext(ctx context.Context, store *Store) (int, err
 		return 0, fmt.Errorf("leader: %s", apiErrorText(resp.StatusCode, body))
 	}
 	var ack struct {
-		Accepted int `json:"accepted"`
-		Dropped  int `json:"dropped"`
+		Accepted *int `json:"accepted"`
+		Dropped  int  `json:"dropped"`
 	}
-	if err := json.Unmarshal(body, &ack); err == nil && ack.Dropped > 0 {
-		log.Printf("cluster: report: leader dropped %d of %d rounds (accepted %d)", ack.Dropped, len(payload.Rounds), ack.Accepted)
+	if err := json.Unmarshal(body, &ack); err != nil || ack.Accepted == nil {
+		// Something answered 200 that is not the leader's acknowledgement:
+		// keep the rounds and send them again.
+		return 0, errors.New("the leader's answer to the report was not understood; the rounds will be sent again")
+	}
+	if ack.Dropped > 0 {
+		log.Printf("cluster: report: leader dropped %d of %d rounds (accepted %d)", ack.Dropped, len(payload.Rounds), *ack.Accepted)
 	}
 	if err := store.markReported(keys); err != nil {
 		// The leader has the data; re-sending is idempotent (REPLACE), so a

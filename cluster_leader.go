@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"mime"
 	"net/http"
@@ -390,7 +392,7 @@ func (a *webApp) createJoinCode(w http.ResponseWriter, r *http.Request, _ int64)
 		TTLMinutes int `json:"ttl_minutes"`
 		Uses       int `json:"uses"`
 	}{}
-	if r.ContentLength != 0 && !decodeJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, &body) {
 		return
 	}
 	ttl := joinCodeTTLDefault
@@ -448,4 +450,18 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 		return false
 	}
 	return true
+}
+
+// decodeOptionalJSON is decodeJSON for a body that may be left out: an empty
+// body, whether sent with Content-Length: 0 or chunked, keeps the defaults.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	br := bufio.NewReader(r.Body)
+	if _, err := br.Peek(1); err == io.EOF {
+		return true
+	}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{br, r.Body}
+	return decodeJSON(w, r, v)
 }

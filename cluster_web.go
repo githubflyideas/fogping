@@ -112,7 +112,7 @@ func (a *webApp) leaveCluster(w http.ResponseWriter, r *http.Request, _ int64) {
 	var body struct {
 		Synced string `json:"synced"` // follower: keep (default) or stop
 	}
-	if r.ContentLength != 0 && !decodeJSON(w, r, &body) {
+	if !decodeOptionalJSON(w, r, &body) {
 		return
 	}
 	if body.Synced == "" {

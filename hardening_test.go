@@ -348,18 +348,22 @@ func isTimeout(err error) bool {
 // stay on HTTPS; over plain HTTP no such header is sent.
 func TestHSTSOnlyOverTLS(t *testing.T) {
 	h := securityHeaders(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	ps, _ := parseTrustedProxies("10.0.0.1")
+	trustedProxies.Store(&ps)
+	t.Cleanup(func() { trustedProxies.Store(nil) })
 	for _, c := range []struct {
-		proto string
-		want  bool
-	}{{"", false}, {"https", true}} {
+		peer, proto string
+		want        bool
+	}{{"10.0.0.1:1", "", false}, {"10.0.0.1:1", "https", true}, {"192.0.2.9:1", "https", false}} {
 		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = c.peer
 		if c.proto != "" {
 			r.Header.Set("X-Forwarded-Proto", c.proto)
 		}
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		if got := w.Header().Get("Strict-Transport-Security") != ""; got != c.want {
-			t.Errorf("proto %q: HSTS %v, want %v", c.proto, got, c.want)
+			t.Errorf("peer %s proto %q: HSTS %v, want %v", c.peer, c.proto, got, c.want)
 		}
 	}
 }
@@ -441,5 +445,20 @@ func TestRetentionRunsOnceADayEvenIfLate(t *testing.T) {
 	}
 	if _, due := retentionDue("", at(10, 0)); !due {
 		t.Error("a restart during the day never cleans up that day")
+	}
+}
+
+// A 200 that is not the leader's answer (a proxy's maintenance page, a
+// captive portal) is not an acknowledgement: nothing is marked reported.
+func TestReportNeedsTheLeadersAck(t *testing.T) {
+	for _, body := range []string{"down for maintenance", `{"ok":true}`, `{}`} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(body))
+		}))
+		c := newFollower(clusterFile{Leader: srv.URL, Token: "t"})
+		if _, err := c.reportOnce(newTestStore(t)); err == nil {
+			t.Errorf("answer %q taken as an acknowledgement", body)
+		}
+		srv.Close()
 	}
 }

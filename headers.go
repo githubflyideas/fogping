@@ -30,7 +30,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Content-Security-Policy", frameOnlyCSP)
 		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
-		if viaTLS(r) {
+		if surelyTLS(r) {
 			// No includeSubDomains: other services on the same domain are not ours to decide for.
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}

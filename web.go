@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -553,6 +554,20 @@ func sameOrigin(r *http.Request) bool {
 // check read it, and both only get stricter, so a forged header gains nothing.
 func viaTLS(r *http.Request) bool {
 	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
+
+// surelyTLS is viaTLS for what is not only stricter: the header counts only
+// when a --trusted-proxy sent it. HSTS uses it, so a client cannot make a plain
+// HTTP answer carry HSTS by forging X-Forwarded-Proto.
+func surelyTLS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	return isTrustedProxy(host) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
 // rangeParams reads the optional from and to (unix seconds). One that is given

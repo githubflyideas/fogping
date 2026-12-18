@@ -219,3 +219,18 @@ func TestLeaveFailureKeepsAWorkingFollower(t *testing.T) {
 		t.Fatal("a failed leave left a half-stopped follower")
 	}
 }
+
+// An empty body sent chunked is the same as no body.
+func TestEmptyChunkedBodyKeepsDefaults(t *testing.T) {
+	h, _ := standaloneMux(t)
+	post(h, "/api/cluster/leader", `{}`)
+	for _, path := range []string{"/api/cluster/join-codes", "/api/cluster/leave"} {
+		req := httptest.NewRequest("POST", "http://fp.local"+path, strings.NewReader(""))
+		req.ContentLength = -1 // as for Transfer-Encoding: chunked
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Errorf("%s with an empty chunked body: %d %s", path, w.Code, w.Body)
+		}
+	}
+}
