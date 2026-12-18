@@ -61,7 +61,7 @@ func TestFollowerReportingAndSites(t *testing.T) {
 	mux := h.srv.Config.Handler
 
 	// 1. GET /api/sites returns local host + tokyo (online).
-	req := httptest.NewRequest("GET", "/api/sites", nil)
+	req := httptest.NewRequest("GET", "http://127.0.0.1:8518/api/sites", nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -75,7 +75,7 @@ func TestFollowerReportingAndSites(t *testing.T) {
 	nodeID := strconv.FormatInt(sites[1].ID, 10)
 
 	// 2. GET /api/summary?node=<id> returns follower's targets including local-edge.
-	req = httptest.NewRequest("GET", "/api/summary?window=1h&node="+nodeID, nil)
+	req = httptest.NewRequest("GET", "http://127.0.0.1:8518/api/summary?window=1h&node="+nodeID, nil)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -98,7 +98,7 @@ func TestFollowerReportingAndSites(t *testing.T) {
 	}
 
 	// 3. GET /api/series?target=alpha&node=<id> returns follower round.
-	req = httptest.NewRequest("GET", "/api/series?target=alpha&minutes=60&node="+nodeID, nil)
+	req = httptest.NewRequest("GET", "http://127.0.0.1:8518/api/series?target=alpha&minutes=60&node="+nodeID, nil)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -111,7 +111,7 @@ func TestFollowerReportingAndSites(t *testing.T) {
 	}
 
 	// 4. GET /api/series/peers?uid=<alpha.UID>&node=0 returns tokyo.
-	req = httptest.NewRequest("GET", "/api/series/peers?uid="+a.UID+"&node=0&minutes=60", nil)
+	req = httptest.NewRequest("GET", "http://127.0.0.1:8518/api/series/peers?uid="+a.UID+"&node=0&minutes=60", nil)
 	rec = httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -128,7 +128,7 @@ func TestFollowerReportingAndSites(t *testing.T) {
 	arun := NewRunner(ProbeCfg{IntervalSec: 60, Packets: 1, TimeoutMs: 50}, alone, NewDetector(alone))
 	defer arun.apply(nil)
 	amux := newMux(&Config{}, alone, arun, nil)
-	req = httptest.NewRequest("GET", "/api/sites", nil)
+	req = httptest.NewRequest("GET", "http://127.0.0.1:8518/api/sites", nil)
 	rec = httptest.NewRecorder()
 	amux.ServeHTTP(rec, req)
 	var asites []siteInfo

@@ -160,7 +160,7 @@ func TestClusterTokenThrottleBlocksLockedIPBeforeValidToken(t *testing.T) {
 					t.Fatalf("attempt %d: want 401, got %d", i+1, w.Code)
 				}
 			}
-			// Now send a VALID token from the same locked IP: must still be 429, never 200.
+			// A VALID token from the same locked IP is never locked out (shared NAT).
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			req.RemoteAddr = ip
 			req.Header.Set("Authorization", "Bearer "+validTok)
@@ -169,8 +169,8 @@ func TestClusterTokenThrottleBlocksLockedIPBeforeValidToken(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
-			if w.Code != http.StatusTooManyRequests {
-				t.Fatalf("locked IP with valid token: want 429, got %d (%s)", w.Code, w.Body.String())
+			if w.Code != http.StatusOK {
+				t.Fatalf("locked IP with valid token: want 200, got %d (%s)", w.Code, w.Body.String())
 			}
 		})
 	}
@@ -213,7 +213,7 @@ func TestSeriesPeersOmitsSeriesWhenNoTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "/api/series/peers?uid="+tgt.UID+"&from=1700000000&to=1700003600", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8518/api/series/peers?uid="+tgt.UID+"&from=1700000000&to=1700003600", nil)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {

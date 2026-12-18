@@ -3,6 +3,32 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.8.14 - 2026-12-18
+
+- A target stopped on a follower no longer loses its history on the
+  leader: stopped targets stay in the report snapshot marked inactive,
+  and only a truly deleted target's history is removed.
+- A valid node token is never locked out by bad-token guesses from the
+  same address (shared NAT, a revoked node retrying); the address lock
+  counts bad tokens only. Reports are also capped per node.
+- 24-hour statistics now cover the full 24 hours at fast probe
+  intervals instead of only what the in-memory ring holds.
+- An HTTP target whose host field contains `host:port` is refused
+  instead of silently recording 100% loss.
+- Joining again with the same code and node name (the reply carrying
+  the token was lost) reissues a token for the same node instead of
+  leaving a ghost node eating the node quota.
+- Without a login, reads as well as writes refuse a non-local Host
+  header (DNS rebinding). Pages are served gzip-compressed.
+- ICMP replies arriving after their packet's timeout count as lost.
+- The web UI gains a log-out button, a reachable Sites page, stale-data
+  clearing when the current site vanishes, and debounced search.
+- Sync and report edges: delete-plus-chained-rename, dropped future
+  rounds no longer advance `last_t`, hourly reads align the leading
+  hour, stopped-synced name conflicts are reported as such, and a
+  conflicted rename never stores its temporary park name. Node
+  addresses record the real client behind a trusted proxy.
+
 ## 1.8.13 - 2026-12-18
 
 - Cluster config and report snapshots work again with the default

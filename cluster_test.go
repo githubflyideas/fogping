@@ -171,7 +171,7 @@ func TestJoinCodesAndNodeLimit(t *testing.T) {
 	// A taken name is refused, from another host too.
 	dup := filepath.Join(h.followerDir, "elsewhere")
 	os.MkdirAll(dup, 0o755)
-	if _, err := joinCluster(context.Background(), dup, h.srv.URL, "sh-01", code, http.DefaultClient); err == nil ||
+	if _, err := joinCluster(context.Background(), dup, h.srv.URL, "sh-01", h.code(t, ""), http.DefaultClient); err == nil ||
 		!strings.Contains(err.Error(), "already in the cluster") {
 		t.Fatalf("a taken node name must be refused: %v", err)
 	}
@@ -204,29 +204,33 @@ func TestJoinCodeIsSpentAndExpires(t *testing.T) {
 	j := newJoinCodes()
 	now := time.Now()
 	code, _ := j.issue(time.Minute, 1, now)
-	ok := func() error { return nil }
-	if err := j.use(code, now, ok); err != nil {
+	ok := func() (int64, error) { return 7, nil }
+	reissue := func(id int64) error { return nil }
+	if _, err := j.use(code, "n1", now, ok, reissue); err != nil {
 		t.Fatal(err)
 	}
-	if err := j.use(code, now, ok); err != errBadCode {
+	if _, err := j.use(code, "other", now, ok, reissue); err != errBadCode {
 		t.Fatalf("one-use code used twice: %v", err)
 	}
+	if id, err := j.use(code, "n1", now, ok, reissue); err != nil || id != 7 {
+		t.Fatalf("lost-reply retry same code+name: id=%d err=%v", id, err)
+	}
 	code2, _ := j.issue(time.Minute, 3, now)
-	if err := j.use(code2, now.Add(2*time.Minute), ok); err != errBadCode {
+	if _, err := j.use(code2, "n2", now.Add(2*time.Minute), ok, reissue); err != errBadCode {
 		t.Fatalf("expired code accepted: %v", err)
 	}
-	if err := j.use(strings.ToUpper(" "+code2+" "), now, ok); err != nil {
+	if _, err := j.use(strings.ToUpper(" "+code2+" "), "n2", now, ok, reissue); err != nil {
 		t.Fatalf("a code typed in capitals with spaces: %v", err)
 	}
-	if err := j.use("nope", now, ok); err != errBadCode {
+	if _, err := j.use("nope", "n2", now, ok, reissue); err != errBadCode {
 		t.Fatal("unknown code accepted")
 	}
 	// A refused admission keeps the use.
 	code3, _ := j.issue(time.Minute, 1, now)
-	if err := j.use(code3, now, func() error { return errNodeLimit }); err != errNodeLimit {
+	if _, err := j.use(code3, "n3", now, func() (int64, error) { return 0, errNodeLimit }, reissue); err != errNodeLimit {
 		t.Fatal(err)
 	}
-	if err := j.use(code3, now, ok); err != nil {
+	if _, err := j.use(code3, "n3", now, ok, reissue); err != nil {
 		t.Fatalf("the use went with the refusal: %v", err)
 	}
 }

@@ -139,10 +139,10 @@ func icmpRound(ctx context.Context, host string, packets int, gap, timeout time.
 		if err := syscall.Sendto(fd, pkt, 0, dst); err != nil {
 			continue // one failed send does not end the round
 		}
-		collect(ctx, fd, raw, id, nonce, sendAt, got, &r, time.Now().Add(gap))
+		collect(ctx, fd, raw, id, nonce, sendAt, got, &r, time.Now().Add(gap), timeout)
 	}
 	// tail window: wait for the last packets in flight
-	collect(ctx, fd, raw, id, nonce, sendAt, got, &r, time.Now().Add(timeout))
+	collect(ctx, fd, raw, id, nonce, sendAt, got, &r, time.Now().Add(timeout), timeout)
 	return r, ctx.Err() // a round cut short by stop is not a measurement
 
 }
@@ -181,7 +181,7 @@ func buildEcho(id, seq int, nonce [4]byte) []byte {
 // collect reads replies until the deadline and records an RTT for every seq not yet
 // answered. Out-of-order and late replies are picked up by later windows, and each
 // RTT is measured from its own sendAt, so nothing is distorted.
-func collect(ctx context.Context, fd int, raw bool, id int, nonce [4]byte, sendAt []time.Time, got []bool, r *Round, deadline time.Time) {
+func collect(ctx context.Context, fd int, raw bool, id int, nonce [4]byte, sendAt []time.Time, got []bool, r *Round, deadline time.Time, timeout time.Duration) {
 	buf := make([]byte, 1500)
 	for {
 		remain := time.Until(deadline)
@@ -226,6 +226,9 @@ func collect(ctx context.Context, fd int, raw bool, id int, nonce [4]byte, sendA
 		seq := int(binary.BigEndian.Uint16(pkt[6:8]))
 		if seq < 0 || seq >= len(sendAt) || got[seq] {
 			continue
+		}
+		if now.Sub(sendAt[seq]) > timeout {
+			continue // arrived after its own timeout: that packet is lost
 		}
 		got[seq] = true
 		r.R++

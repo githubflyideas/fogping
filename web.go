@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
@@ -112,6 +114,7 @@ type webApp struct {
 	joinThrottle   *loginThrottle
 	configThrottle *loginThrottle
 	reportThrottle *loginThrottle
+	reportRate     *nodeRate
 }
 
 func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) http.Handler {
@@ -123,7 +126,7 @@ func newMux(cfg *Config, store *Store, run *Runner, users map[string]string) htt
 func buildMux(cfg *Config, store *Store, run *Runner, users map[string]string) *http.ServeMux {
 	a := &webApp{cfg: cfg, store: store, run: run, users: users,
 		sess: &sessions{m: map[string]time.Time{}}, throttle: newLoginThrottle(),
-		joinThrottle: newLoginThrottle(), configThrottle: newLoginThrottle(), reportThrottle: newLoginThrottle()}
+		joinThrottle: newLoginThrottle(), configThrottle: newLoginThrottle(), reportThrottle: newLoginThrottle(), reportRate: newNodeRate()}
 	mux := http.NewServeMux()
 	a.registerPages(mux)
 	a.registerAuth(mux)
@@ -149,6 +152,11 @@ func (a *webApp) authed(r *http.Request) bool {
 
 func (a *webApp) guard(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if len(a.users) == 0 && !literalHost(r.Host) {
+			// No login: a DNS-rebinding page must not read either.
+			jsonErr(w, http.StatusForbidden, "without a login, access is accepted only at localhost or an IP address; set a login to use a host name")
+			return
+		}
 		if !a.authed(r) {
 			jsonErr(w, http.StatusUnauthorized, "sign in first")
 			return
@@ -166,9 +174,20 @@ func (a *webApp) guard(h http.HandlerFunc) http.HandlerFunc {
 func page(name string) http.HandlerFunc {
 	b, _ := staticFS.ReadFile("static/" + name)
 	csp := pageCSP(b)
+	var gz bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&gz, gzip.BestCompression)
+	zw.Write(b)
+	zw.Close()
+	gzb := gz.Bytes()
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", csp)
+		w.Header().Add("Vary", "Accept-Encoding")
+		if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Write(gzb)
+			return
+		}
 		w.Write(b)
 	}
 }
@@ -269,7 +288,7 @@ func (a *webApp) registerInfo(mux *http.ServeMux) {
 		}
 		writeJSON(w, map[string]any{"version": version, "retention_days": a.cfg.RetentionDays,
 			"hot_days": a.cfg.HotDays, // raw-sample days: the compare overlay asks for hourly rows beyond this
-			"editable": a.cfg.Editable})
+			"editable": a.cfg.Editable, "auth_required": len(a.users) > 0})
 	})
 	mux.HandleFunc("GET /api/probe-types", a.guard(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, probeTypes())

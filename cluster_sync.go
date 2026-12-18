@@ -48,7 +48,7 @@ func (s *Store) applyLeaderConfig(cfg leaderConfig) (applyResult, error) {
 		return applyResult{}, err
 	}
 	a := &syncApplier{tx: tx, rows: rows, byUID: map[string]*targetRow{}, byName: map[string]*targetRow{},
-		want: map[string]bool{}, dropped: map[int64]bool{}, res: applyResult{Conflicts: []syncConflict{}, Skipped: []syncSkip{}}}
+		want: map[string]bool{}, dropped: map[int64]bool{}, parked: map[*targetRow]string{}, res: applyResult{Conflicts: []syncConflict{}, Skipped: []syncSkip{}}}
 	for _, r := range rows {
 		a.byUID[r.uid], a.byName[r.name] = r, r
 	}
@@ -64,6 +64,9 @@ func (s *Store) applyLeaderConfig(cfg leaderConfig) (applyResult, error) {
 			return a.res, err
 		}
 	}
+	if err := a.unpark(); err != nil {
+		return a.res, err
+	}
 	if err := a.dropMissing(); err != nil {
 		return a.res, err
 	}
@@ -76,8 +79,9 @@ type syncApplier struct {
 	tx            *sql.Tx
 	rows          []*targetRow
 	byUID, byName map[string]*targetRow
-	want          map[string]bool // uids the leader sends, after validation
-	dropped       map[int64]bool  // rows deactivated by dropActiveMissing this batch
+	want          map[string]bool       // uids the leader sends, after validation
+	dropped       map[int64]bool        // rows deactivated by dropActiveMissing this batch
+	parked        map[*targetRow]string // row -> name before parking
 	res           applyResult
 }
 
@@ -129,7 +133,7 @@ func (a *syncApplier) parkRenames(valid []TargetCfg) error {
 		if !ok || holder == t.UID {
 			continue
 		}
-		if o := a.byName[t.Name]; o != nil && o != r && (o.stopped || (!a.want[o.uid] && (!o.active || o.origin != originSynced))) {
+		if o := a.byName[t.Name]; o != nil && o != r && (o.stopped || (!a.want[o.uid] && !a.dropped[o.id] && (!o.active || o.origin != originSynced))) {
 			continue
 		}
 		parked := "\x00park:" + r.uid
@@ -137,8 +141,29 @@ func (a *syncApplier) parkRenames(valid []TargetCfg) error {
 			return fmt.Errorf("%q: %w", r.name, err)
 		}
 		delete(a.byName, r.name)
+		a.parked[r] = r.name
 		r.name = parked
 		a.byName[parked] = r
+	}
+	return nil
+}
+
+// unpark restores rows still holding a park name after the batch: their
+// rename conflicted, and the temporary name must never be what is stored.
+func (a *syncApplier) unpark() error {
+	for r, orig := range a.parked {
+		if len(r.name) < 6 || r.name[:6] != "\x00park:" {
+			continue // renamed for real during apply
+		}
+		if holder := a.byName[orig]; holder != nil && holder != r {
+			continue // name taken meanwhile; next sync can sort it out
+		}
+		if _, err := a.tx.Exec(`UPDATE targets SET name=? WHERE id=?`, orig, r.id); err != nil {
+			return err
+		}
+		delete(a.byName, r.name)
+		r.name = orig
+		a.byName[orig] = r
 	}
 	return nil
 }
@@ -164,6 +189,7 @@ func (a *syncApplier) apply(t TargetCfg) error {
 				return fmt.Errorf("%q: %w", t.Name, err)
 			}
 			delete(a.byName, o.name)
+			a.parked[o] = o.name
 			o.name = parked
 			a.byName[parked] = o
 		}

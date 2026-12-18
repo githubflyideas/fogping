@@ -301,7 +301,7 @@ func TestSummaryEndpointWindow(t *testing.T) {
 	h := newMux(&Config{}, s, run, nil)
 	get := func(q string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", "/api/summary"+q, nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8518/api/summary"+q, nil))
 		return w
 	}
 	for q, want := range map[string]int{"": 200, "?window=1h": 200, "?window=24h": 200,
