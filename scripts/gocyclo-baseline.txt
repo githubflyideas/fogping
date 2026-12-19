@@ -1,0 +1,17 @@
+19 (*Cluster).reportOnceContext@cluster_report.go
+28 (*Store).Rollup@store.go
+34 (*Store).applyReport@cluster_report.go
+22 (*Store).archiveTarget@store.go
+18 (*Store).collectReportBatch@cluster_report.go
+16 (*syncApplier).apply@cluster_sync.go
+17 (*syncApplier).parkRenames@cluster_sync.go
+17 (*webApp).handleReport@cluster_report.go
+19 coerceOption@options.go
+22 collect@probe.go
+44 main@main.go
+19 normalizeOptions@options.go
+18 normalizeTarget@config.go
+17 parse@plugins/ldap/main.go
+17 parseAuthArgs@main.go
+27 parseRoundResult@result.go
+41 validateReport@cluster_report.go
