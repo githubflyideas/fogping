@@ -1,22 +1,34 @@
 <p align="center"><img src="docs/brand/fogping-logo-light.png" alt="fogping" width="560"></p>
 
-🌐 [English](README.md) · **简体中文** · [Español](README.es.md) · [العربية](README.ar.md) · [Français](README.fr.md) · [Русский](README.ru.md)
+<p align="center">🌐 <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="README.es.md">Español</a> · <a href="README.ar.md">العربية</a> · <a href="README.fr.md">Français</a> · <a href="README.ru.md">Русский</a></p>
 
-> ### 一款类似 SmokePing 的网络延迟工具。
-> **单个二进制文件、内嵌 SQLite、Web 界面——下载即可运行。**
->
-> *🚫 无需 Perl。无需 RRDtool。无需 Web 服务器。无需配置文件。*
+<p align="center"><strong>一个二进制文件，画出 SmokePing 式的延迟和丢包图。</strong><br>
+下载 4.5 MB，运行，打开浏览器即可。不用 Perl，不用 RRDtool，不用 Web 服务器，不用配置文件。</p>
 
-<br>
+<p align="center"><a href="https://githubflyideas.github.io/fogping/"><strong>▶ 在线演示</strong></a> · <a href="#快速开始">快速开始</a> · <a href="docs/GUIDE.md">指南</a> · <a href="docs/CLUSTER.md">集群</a></p>
 
-### ▶ [试用在线演示（只读，模拟数据）](https://githubflyideas.github.io/fogping/)
+<a href="https://githubflyideas.github.io/fogping/"><img src="docs/images/fogping-dashboard.png" alt="fogping 仪表盘：每个目标的延迟分布带（p10–p90、p25–p75）、中位数线、图下方的丢包条，以及时间轴上标出的抖动和丢包事件。" width="1376"></a>
 
-<br>
+<sub>在线演示，数据为模拟。每张图是一个目标：阴影带是往返时延的分布，线是中位数，下面的色条是丢包。</sub>
 
+## 为什么用 fogping
 
-<img width="1280" height="720" alt="fogping — 一款类似 SmokePing 的网络延迟工具。单个二进制文件、内嵌 SQLite、Web 界面。" src="docs/images/fogping-hero.gif" />
+- **看整个分布，而不只是一个平均值。** fogping 默认每分钟向每个目标发 20 个探测包，平均值正常但抖动大的链路会显示成很宽的带。
+- **丢包和抖动自动标出。** 丢包突发和抖动变化会画在图上，并列在“异常”页里。
+- **自带 ICMP、TCP、HTTP；** DNS、LDAP、SMTP、SSH、traceroute 以[插件](plugins/README.md)提供。
+- **一个文件运行，一个文件存数据。** 历史保存在内嵌的 SQLite 文件里，最长 93 天，不用另装或另备份别的东西。
+- **一页对比多个地点。** 在几个地方运行 fogping 组成[集群](docs/CLUSTER.md)，同一个目标从各地测到的结果并排显示。
 
+| | fogping | SmokePing | Uptime Kuma | gping |
+|---|---|---|---|---|
+| 延迟分布随时间变化（"烟雾图"） | ✅ | ✅ | 单条线 | 只有实时 |
+| 安装 | 一个二进制 | Perl、RRDtool、Web 服务器 | Node.js 或 Docker | 一个二进制 |
+| Web 界面 | 内置 | CGI | 内置 | 终端 |
+| 历史 | 93 天，SQLite | RRD 文件 | 数据库 | 无 |
+| 多个测量点 | 内置集群 | 主/从 | — | — |
+| 告警 | 暂无（[Zabbix 接口](docs/ZABBIX.md)） | ✅ | ✅ | — |
 
+fogping 回答的是"这条链路质量怎么样、从什么时候开始变差"，而不是"它还活着吗"。如果你主要想在网站挂掉时收到告警，目前 Uptime Kuma 更合适。
 
 ## 快速开始
 
@@ -60,12 +72,16 @@ docker run -d --name fogping --restart unless-stopped -p 8518:8518 -v fogping_da
 
 > 第一条命令用当前源码构建镜像。Docker Hub 上的镜像已停止更新（停留在 fogping 1.5.1），请不要使用。
 
-## 多点监测
+## 多个地点
 
-一个 fogping 从一个地点进行测量。要**从多个地点**监测相同的服务，在每个
-地点运行一个 fogping，并让 **Zabbix** 把它们汇总起来——无需配置主/从配对：
-Zabbix 每分钟轮询每个 fogping 的只读统计端点，并负责聚合、仪表盘和告警。
-**[一个完整的实操示例——三个站点，每一步都有](docs/ZABBIX.md)**。
+一个 fogping 只从它所在的地方测量。要从几个地方测同一批目标，让一个 fogping
+做 **leader**，其他的作为 **follower** 加入：它们拉取 leader 的目标列表，从各自
+所在的位置探测，再把结果报回 leader，于是一页就能对比各个地点。3 个节点以内的
+集群不需要任何额外东西；更大的集群需要[注册密钥](docs/REGISTRATION.md)。
+**[怎样搭建](docs/CLUSTER.md)**。
+
+已经在用 Zabbix？每个 fogping 也提供只读的统计接口，可以让 Zabbix 来轮询：
+**[三个站点的完整示例](docs/ZABBIX.md)**。
 
 ## 正式上线
 
