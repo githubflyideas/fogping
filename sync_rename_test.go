@@ -3,46 +3,12 @@ package main
 import (
 	"fmt"
 	"math/rand"
-	"os"
-	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
-
-// H1: the documented default ./fogping uses relative ./data; the read-only
-// pool must work there, not only under absolute test directories.
-func TestStoreRelativeDataDirReadOnlyPool(t *testing.T) {
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chdir(wd)
-	s, err := NewStore("./data", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	if _, err := s.CreateTarget(tcpTarget("rel-host")); err != nil {
-		t.Fatal(err)
-	}
-	cfg, err := s.leaderConfig()
-	if err != nil {
-		t.Fatalf("leaderConfig with relative ./data: %v", err)
-	}
-	if len(cfg.Targets) != 1 {
-		t.Fatalf("leaderConfig targets=%d", len(cfg.Targets))
-	}
-	if _, _, err := s.collectReportBatch(0, 10); err != nil {
-		t.Fatalf("collectReportBatch with relative ./data: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "data", "fogping.db")); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func wireT(uid, name, host string) wireTarget {
 	return wireTarget{UID: uid, Name: name, Type: "tcp", Host: host, Port: 443, Pace: "normal"}
@@ -233,4 +199,144 @@ func TestRunnerBatchRenameSwapAndDeleteRename(t *testing.T) {
 		t.Fatalf("delete+rename alpha id=%d beta present=%v", idAlpha, okBeta)
 	}
 	fmt.Println("runner rename ok")
+}
+
+// A parked row whose rename failed and whose old name was taken meanwhile
+// must still end with a legal name: never the NUL park name.
+func TestUnparkNeverStoresTheParkName(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.applyLeaderConfig(leaderConfig{Revision: 1, Targets: []wireTarget{
+		wireT(uidA, "foo", "1.1.1.1"), wireT(uidB, "bar", "8.8.8.8"), wireT(uidD, "baz", "9.9.9.9")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateTarget(tcpTarget("qux")); err != nil { // local C holds qux
+		t.Fatal(err)
+	}
+	// A foo->baz, B bar->foo, D baz->qux (clashes with local qux).
+	if _, err := s.applyLeaderConfig(leaderConfig{Revision: 2, Targets: []wireTarget{
+		wireT(uidA, "baz", "1.1.1.1"), wireT(uidB, "foo", "8.8.8.8"), wireT(uidD, "qux", "9.9.9.9")}}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.Query(`SELECT name FROM targets`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	for rows.Next() {
+		var n string
+		rows.Scan(&n)
+		if n == "" || utf8.RuneCountInString(n) > 64 || strings.ContainsFunc(n, unicode.IsControl) {
+			t.Errorf("stored name %q", n)
+		}
+		if seen[n] {
+			t.Errorf("name %q twice", n)
+		}
+		seen[n] = true
+	}
+	rows.Close()
+	// Once the clash is gone, the next sync gives every row the leader's name.
+	if _, err := s.applyLeaderConfig(leaderConfig{Revision: 3, Targets: []wireTarget{
+		wireT(uidA, "baz", "1.1.1.1"), wireT(uidB, "foo", "8.8.8.8"), wireT(uidD, "quux", "9.9.9.9")}}); err != nil {
+		t.Fatal(err)
+	}
+	got := activeByUID(t, s)
+	if got[uidA].Name != "baz" || got[uidB].Name != "foo" || got[uidD].Name != "quux" {
+		t.Errorf("after the clash is gone: %+v", got)
+	}
+}
+
+// Delete A, rename B->A, rename C->B in one batch.
+func TestSyncDeleteAndChainedRename(t *testing.T) {
+	s := newTestStore(t)
+	uidA, uidB, uidC := strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32)
+	wt := func(uid, name, host string) wireTarget {
+		return wireTarget{UID: uid, Name: name, Type: "tcp", Host: host, Port: 443, Pace: "normal"}
+	}
+	if _, err := s.applyLeaderConfig(leaderConfig{Protocol: 1, Revision: 1, Targets: []wireTarget{
+		wt(uidA, "alpha", "1.1.1.1"), wt(uidB, "beta", "8.8.8.8"), wt(uidC, "gamma", "9.9.9.9")}}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.applyLeaderConfig(leaderConfig{Protocol: 1, Revision: 2, Targets: []wireTarget{
+		wt(uidC, "beta", "9.9.9.9"), wt(uidB, "alpha", "8.8.8.8")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Conflicts) != 0 {
+		t.Fatalf("conflicts: %+v", res.Conflicts)
+	}
+	active, _ := s.ActiveTargets()
+	got := map[string]string{}
+	for _, tgt := range active {
+		got[tgt.Name] = tgt.UID
+	}
+	if got["alpha"] != uidB || got["beta"] != uidC || len(active) != 2 {
+		t.Fatalf("mapping: %+v", got)
+	}
+}
+
+// A conflicted rename must not leave the park name stored.
+func TestParkNameNotStoredOnConflict(t *testing.T) {
+	s := newTestStore(t)
+	uidA, uidB := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	wt := func(uid, name string) wireTarget {
+		return wireTarget{UID: uid, Name: name, Type: "tcp", Host: "1.1.1.1", Port: 443, Pace: "normal"}
+	}
+	if _, err := s.applyLeaderConfig(leaderConfig{Protocol: 1, Revision: 1, Targets: []wireTarget{
+		wt(uidA, "alpha"), wt(uidB, "beta")}}); err != nil {
+		t.Fatal(err)
+	}
+	// Leader sends two targets named beta: B renamed alpha->beta conflicts,
+	// A parked for the rename must come back as alpha.
+	if _, err := s.applyLeaderConfig(leaderConfig{Protocol: 1, Revision: 2, Targets: []wireTarget{
+		wt(uidB, "beta"), wt(uidA, "beta")}}); err != nil {
+		t.Fatal(err)
+	}
+	var parked int
+	s.db.QueryRow(`SELECT COUNT(*) FROM targets WHERE name LIKE char(0)||'park:%'`).Scan(&parked)
+	if parked != 0 {
+		t.Fatalf("park name stored on %d rows", parked)
+	}
+}
+
+// Chained (B->C, A->B) and swapped (A->B, B->A) renames in
+// one leader configuration apply cleanly instead of clashing on names.
+func TestChainedAndSwappedRenames(t *testing.T) {
+	s := newTestStore(t)
+	apply := func(ws ...wireTarget) applyResult {
+		t.Helper()
+		res, err := s.applyLeaderConfig(leaderConfig{Protocol: 1, Targets: ws})
+		if err != nil {
+			t.Fatalf("apply: %v", err)
+		}
+		if len(res.Conflicts) != 0 {
+			t.Fatalf("conflicts: %+v", res.Conflicts)
+		}
+		return res
+	}
+	nameOf := func(u byte) string {
+		t.Helper()
+		var name string
+		if err := s.db.QueryRow(`SELECT name FROM targets WHERE uid=?`, uid(u)).Scan(&name); err != nil {
+			t.Fatalf("uid %c: %v", u, err)
+		}
+		return name
+	}
+
+	apply(wire('a', "alpha"), wire('b', "beta"))
+	// Chained: beta -> gamma, alpha -> beta in one batch.
+	apply(wire('a', "beta"), wire('b', "gamma"))
+	if nameOf('a') != "beta" || nameOf('b') != "gamma" {
+		t.Fatalf("chained rename: a=%s b=%s", nameOf('a'), nameOf('b'))
+	}
+	// Swapped: beta <-> gamma in one batch.
+	apply(wire('a', "gamma"), wire('b', "beta"))
+	if nameOf('a') != "gamma" || nameOf('b') != "beta" {
+		t.Fatalf("swapped rename: a=%s b=%s", nameOf('a'), nameOf('b'))
+	}
+	var parked int
+	s.db.QueryRow(`SELECT COUNT(*) FROM targets WHERE name LIKE char(0) || 'park:%'`).Scan(&parked)
+	if parked != 0 {
+		t.Fatalf("%d rows left parked", parked)
+	}
 }

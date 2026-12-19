@@ -1,8 +1,8 @@
 name: quality
 
-# Keeps three things from drifting: the router's complexity, the OpenAPI spec
-# against the registered routes, and the sign-in page's Caps Lock hint in a
-# real browser.
+# Keeps the code from drifting: formatting, go vet, function complexity, test
+# coverage (reported, not gated), the OpenAPI spec against the registered
+# routes, and the sign-in page's Caps Lock hint in a real browser.
 on:
   push:
     branches: [main]
@@ -19,12 +19,38 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with: { go-version-file: go.mod }
-      - name: gocyclo (router stays small)
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error::not gofmt-formatted (run gofmt -w .):"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: gocyclo (no new function over 15, listed ones never rise)
         run: |
           go install github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0
-          gocyclo -over 15 web.go stats.go
-      - name: Go test suite (with race detector)
-        run: go test -race -count=1 ./...
+          scripts/gocyclo-check.sh
+      - name: Go test suite (with race detector and coverage)
+        run: go test -race -count=1 -coverprofile=coverage.out ./...
+      - name: Coverage summary
+        run: |
+          total=$(go tool cover -func=coverage.out | tail -1 | awk '{ print $NF }')
+          echo "Total statement coverage: $total"
+          {
+            echo "### Go test coverage: $total"
+            echo
+            echo "Lowest-covered files (average over their functions):"
+            echo
+            echo '| file | average function coverage |'
+            echo '|---|---|'
+            go tool cover -func=coverage.out | grep -v '^total:' \
+              | awk '{ split($1, a, ":"); f = a[1]; n[f]++; sub(/%/, "", $NF); s[f] += $NF }
+                     END { for (f in n) printf "| %s | %.1f%% |\n", f, s[f] / n[f] }' \
+              | sort -t'|' -k3 -n | head -10
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: '22', cache: npm, cache-dependency-path: browser/package-lock.json }
       - name: OpenAPI lint

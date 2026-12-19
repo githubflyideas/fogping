@@ -17,6 +17,15 @@ go build -o fogping .   # needs a C compiler: SQLite is linked with CGO
 go test ./...
 ```
 
+CI also runs `gofmt -l .`, `go vet ./...` and `scripts/gocyclo-check.sh`
+(no new function over a complexity of 15; the few listed in
+`scripts/gocyclo-baseline.txt` may only go down), and prints test coverage in
+the run summary.
+
+Put a new test in the test file of the feature it covers (`store_test.go`,
+`login_test.go`, `sync_rename_test.go` and so on), not in a file named after a
+release or a review.
+
 Browser tests for the web UI live in `browser/` (`npm test` there, with Playwright).
 External probers live in `plugins/`; [docs/PROBE-PROTOCOL.md](docs/PROBE-PROTOCOL.md)
 describes the protocol they speak.
