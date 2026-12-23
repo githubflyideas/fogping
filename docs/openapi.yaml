@@ -1,0 +1,1619 @@
+openapi: 3.1.0
+info:
+  title: fogping HTTP API
+  version: "1"
+  summary: The API the fogping web UI and the Zabbix template use.
+  description: |
+    Machine-readable form of [API.md](API.md); the rules there apply.
+    Every `/api/` response carries `API-Version: 1`. Every error is
+    `{"error", "code"}` (schema `Error`). A wrong method on a known path is
+    `405` with an `Allow` header; an unknown path under `/api/` is `404`.
+
+    "session" below means the `fogping_session` cookie from `POST /api/login`
+    when fogping was started with a login; without a login, anyone may call
+    those endpoints. `GET /api/stats` takes the read-only Zabbix token as a
+    bearer token, and `GET /api/cluster/config` a cluster node's token.
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+    description: The fogping instance serving this API (default port 8518).
+tags:
+  - name: pages
+    description: HTML pages and static files, outside `/api/`.
+  - name: auth
+    description: Sign in and out.
+  - name: info
+    description: Build and probe-type information.
+  - name: targets
+    description: Read and change what is probed.
+  - name: data
+    description: Measurements.
+  - name: cluster
+    description: Leader and followers (CLUSTER.md).
+  - name: registration
+    description: Registration key and the registered extras (REGISTRATION.md).
+security:
+  - session: []
+paths:
+  /:
+    get:
+      tags: [pages]
+      operationId: getIndex
+      summary: The web UI.
+      security: []
+      responses:
+        "200":
+          description: The dashboard page.
+          content:
+            text/html: {}
+        "302":
+          description: Not signed in; redirects to `/login`.
+          headers:
+            Location:
+              schema: { type: string, const: /login }
+        "405":
+          description: Wrong method (plain text; not under `/api/`).
+  /login:
+    get:
+      tags: [pages]
+      operationId: getLoginPage
+      summary: The sign-in page.
+      security: []
+      responses:
+        "200":
+          description: The sign-in page.
+          content:
+            text/html: {}
+        "405":
+          description: Wrong method (plain text; not under `/api/`).
+  /api/login:
+    post:
+      tags: [auth]
+      operationId: login
+      summary: Sign in and get the session cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                user: { type: string }
+                pass: { type: string }
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            Set-Cookie:
+              description: "`fogping_session`; HttpOnly, SameSite=Lax, 7 days."
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/users:
+    get:
+      tags: [auth]
+      operationId: listUsers
+      summary: List command-line and users.json accounts (admin).
+      description: |
+        `source` is `cli` (command-line account, this host only), `local`
+        (this host's own users.json table) or `synced` (a cluster follower's
+        read-only replica of the leader's table). On a follower the answer
+        also carries `managed_on_leader` and `leader`. Before any login
+        exists, only this machine itself may call this.
+      responses:
+        "200":
+          description: Account list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [users, synced, accounts_version]
+                properties:
+                  users:
+                    type: array
+                    items: { $ref: "#/components/schemas/UserAccount" }
+                  synced: { type: boolean, description: "This table is a follower's replica of the leader's." }
+                  accounts_version: { type: integer, format: int64, description: Table version; rises on every account change on the authoritative host. }
+                  managed_on_leader: { type: boolean, description: Follower only; account changes are refused here. }
+                  leader: { type: string, description: Follower only; the leader accounts are managed on. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [auth]
+      operationId: createUser
+      summary: Create a local account (admin), or bootstrap the first admin from this machine.
+      description: |
+        When no accounts exist yet, only this machine itself may create the
+        first account — a loopback connection and a local Host, not the Host
+        header alone — and its role must be `admin`. On a cluster follower
+        this is always `403`: accounts are managed on the leader.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 2, maxLength: 64 }
+                password: { type: string, minLength: 8, maxLength: 128 }
+                role: { type: string, enum: [admin, readonly], default: admin, description: 'The readonly role needs registration.' }
+      responses:
+        "201":
+          description: Created account.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserAccount" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/users/{id}:
+    put:
+      tags: [auth]
+      operationId: updateUser
+      summary: Update a local account's role and/or password (admin).
+      description: |
+        Demoting the last admin is refused (`409`). A password change
+        revokes the account's sessions. On a cluster follower: `403`,
+        accounts are managed on the leader.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                role: { type: string, enum: [admin, readonly] }
+                password: { type: string, minLength: 8, maxLength: 128 }
+      responses:
+        "200":
+          description: Updated account.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserAccount" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [auth]
+      operationId: deleteUser
+      summary: Delete a local account (admin).
+      description: |
+        Self-deletion is `400`, deleting the last admin `409`. The account's
+        sessions are revoked. On a cluster follower: `403`, accounts are
+        managed on the leader.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: Deleted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/me/password:
+    post:
+      tags: [auth]
+      operationId: changeMyPassword
+      summary: Change the signed-in local account's own password.
+      description: |
+        Revokes the account's other sessions. Command-line accounts get
+        `409` (change the start line); on a cluster follower `403` (change
+        it on the leader).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password]
+              properties:
+                current_password: { type: string }
+                new_password: { type: string, minLength: 8, maxLength: 128 }
+      responses:
+        "200":
+          description: Password changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/logout:
+    post:
+      tags: [auth]
+      operationId: logout
+      summary: Sign out; the session also ends on the server. Safe without one.
+      security: []
+      responses:
+        "200":
+          description: Signed out; the cookie is cleared.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/version:
+    get:
+      tags: [info]
+      operationId: getVersion
+      summary: Build version; instance settings too with a session.
+      security:
+        - {}
+        - session: []
+      responses:
+        "200":
+          description: >
+            `version` for everyone; with a session (or no login configured)
+            also `retention_days`, `hot_days`, `editable`, the caller's account
+            and the cluster/account-sync state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version]
+                properties:
+                  version: { type: string }
+                  retention_days: { type: integer }
+                  hot_days: { type: integer }
+                  editable: { type: boolean, description: 'This caller may change targets (admin, or localhost with no login).' }
+                  auth_required: { type: boolean }
+                  user: { type: string }
+                  role: { type: string, enum: [admin, readonly] }
+                  user_source: { type: string, enum: [cli, local, synced] }
+                  accounts_synced: { type: boolean, description: The account table is a follower's replica of the leader's. }
+                  cluster_role: { type: string, enum: [standalone, leader, follower] }
+                  managed_on_leader: { type: boolean, description: Follower only; account changes are refused here. }
+                  leader: { type: string, description: Follower only. }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/probe-types:
+    get:
+      tags: [info]
+      operationId: getProbeTypes
+      summary: The probe types this build can run, in display order.
+      responses:
+        "200":
+          description: Probe types.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ProbeType" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/plugins:
+    get:
+      tags: [info]
+      operationId: getPlugins
+      summary: External prober state - on or off, loaded, refused, installed, and the official set.
+      responses:
+        "200":
+          description: Plugin status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/targets:
+    get:
+      tags: [targets]
+      operationId: listTargets
+      summary: Every target with its last-hour and last-day summary.
+      responses:
+        "200":
+          description: Targets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/TargetItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    post:
+      tags: [targets]
+      operationId: createTarget
+      summary: Create a target (needs an admin). Unknown fields are refused.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TargetInput" }
+      responses:
+        "200":
+          description: The created target.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/targets/{id}:
+    parameters:
+      - $ref: "#/components/parameters/TargetID"
+    put:
+      tags: [targets]
+      operationId: replaceTarget
+      summary: Replace a target (needs an admin).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TargetInput" }
+      responses:
+        "200":
+          description: The replaced target.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/Internal" }
+    delete:
+      tags: [targets]
+      operationId: deleteTarget
+      summary: Delete a target (needs an admin); its history is kept.
+      responses:
+        "200":
+          description: The deleted target as it was.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/targets/export:
+    get:
+      tags: [targets]
+      operationId: exportTargets
+      summary: The target list as a `netping-targets` file download.
+      responses:
+        "200":
+          description: See [targets-format.md](targets-format.md).
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TargetsFile" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/targets/import:
+    post:
+      tags: [targets]
+      operationId: importTargets
+      summary: Import a `netping-targets` file (needs an admin).
+      parameters:
+        - name: dry_run
+          in: query
+          description: "`1`, `true` or `yes`: report the plan without applying it."
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TargetsFile" }
+      responses:
+        "200":
+          description: What was (or would be) imported.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportPlan" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/series:
+    get:
+      tags: [data]
+      operationId: getSeries
+      summary: Rounds for one target, raw up to a day and hourly beyond; a short window older than the raw tier also reads hourly.
+      parameters:
+        - name: target
+          in: query
+          required: true
+          schema: { type: string }
+        - name: minutes
+          in: query
+          description: Recent window; default 360, at most 93 days. Used when `from` or `to` is missing.
+          schema: { type: integer }
+        - name: from
+          in: query
+          description: Unix seconds.
+          schema: { type: integer, format: int64 }
+        - name: to
+          in: query
+          description: Unix seconds. A `from` or `to` that is not a number, or a `from` after `to`, is a 400.
+          schema: { type: integer, format: int64 }
+        - name: node
+          in: query
+          description: A reporting follower's id (see `GET /api/sites`); absent or 0 is this host. Only a leader has followers.
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: See "`/api/series` format" in API.md.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Series" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/summary:
+    get:
+      tags: [data]
+      operationId: getSummary
+      summary: Every target's status and dashboard numbers in one call, worst first.
+      parameters:
+        - name: window
+          in: query
+          description: Window for the numbers, a duration from 1m to 24h such as `1h`; default `4h`. Status and `hours` do not depend on it.
+          schema: { type: string }
+        - name: node
+          in: query
+          description: A reporting follower's id (see `GET /api/sites`); absent or 0 is this host. Only a leader has followers.
+          schema: { type: integer, format: int64 }
+      responses:
+        "200":
+          description: See "`/api/summary`" in API.md.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Summary" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/stats:
+    get:
+      tags: [data]
+      operationId: getStats
+      summary: Per-target summary of the last 5 minutes, for Zabbix.
+      description: Registered only when fogping runs with `--zabbix` and a token.
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: Summary.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StatsReport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/targets/{id}/stop:
+    parameters:
+      - $ref: "#/components/parameters/TargetID"
+    post:
+      tags: [targets, cluster]
+      operationId: stopTarget
+      summary: Stop a synced target on this follower only (needs an admin).
+      responses:
+        "200":
+          description: The stopped target.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/targets/{id}/resume:
+    parameters:
+      - $ref: "#/components/parameters/TargetID"
+    post:
+      tags: [targets, cluster]
+      operationId: resumeTarget
+      summary: Resume a synced target stopped here (needs an admin); it comes back with the next sync.
+      responses:
+        "200":
+          description: The resumed target.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Target" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/cluster:
+    get:
+      tags: [cluster]
+      operationId: getCluster
+      summary: This node's role in a cluster and what there is to see for it.
+      responses:
+        "200":
+          description: See "Clusters" in API.md.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterInfo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "500": { $ref: "#/components/responses/Internal" }
+  /api/cluster/leader:
+    post:
+      tags: [cluster]
+      operationId: becomeLeader
+      summary: Make this standalone host the cluster leader, now and at every later start (needs an admin).
+      responses:
+        "200":
+          description: This host now leads.
+          content:
+            application/json:
+              schema: { type: object, required: [role], properties: { role: { type: string, enum: [leader] } } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+  /api/cluster/follow:
+    post:
+      tags: [cluster]
+      operationId: followLeader
+      summary: Join a leader with a join code from this standalone host (needs an admin). Joining replaces this host's whole account table with the leader's at the first sync.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [leader, code]
+              properties:
+                leader: { type: string, description: "The leader's address, such as https://leader.example.com:8518." }
+                code: { type: string }
+                node_name: { type: string, maxLength: 64, description: Default the host name. }
+      responses:
+        "200":
+          description: Joined; this host follows the leader from now on.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [role, leader, node_name]
+                properties:
+                  role: { type: string, enum: [follower] }
+                  leader: { type: string }
+                  node_name: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/cluster/leave:
+    post:
+      tags: [cluster]
+      operationId: leaveCluster
+      summary: Become standalone again, now and at the next start (needs an admin).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                synced: { type: string, enum: [keep, stop], description: "Follower only: keep the synced targets as local ones (default), or stop them." }
+      responses:
+        "200":
+          description: This host is standalone.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [role]
+                properties:
+                  role: { type: string, enum: [standalone] }
+                  targets: { type: integer, description: Synced targets kept or stopped (follower). }
+                  node_name: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/cluster/join-codes:
+    post:
+      tags: [cluster]
+      operationId: createJoinCode
+      summary: Make a join code (leader, needs an admin).
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ttl_minutes: { type: integer, minimum: 1, maximum: 1440, description: "Default 15." }
+                uses: { type: integer, minimum: 1, maximum: 100, description: "Default 1." }
+      responses:
+        "200":
+          description: The code. It is shown once and kept only in the leader's memory.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, expires_at, uses]
+                properties:
+                  code: { type: string }
+                  expires_at: { type: integer, format: int64 }
+                  uses: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/cluster/join:
+    post:
+      tags: [cluster]
+      operationId: joinCluster
+      summary: Admit a follower for a join code (leader). `fogping --join` calls it.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, node_name]
+              properties:
+                code: { type: string }
+                node_name: { type: string, maxLength: 64 }
+      responses:
+        "200":
+          description: The node's token. The leader keeps only its SHA-256.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [node_id, node_name, token]
+                properties:
+                  node_id: { type: integer, format: int64 }
+                  node_name: { type: string }
+                  token: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/sites:
+    get:
+      tags: [cluster]
+      operationId: listSites
+      summary: Local host and reporting follower sites.
+      responses:
+        "200":
+          description: This host first, then the followers that have reported.
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Site" } }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/series/peers:
+    get:
+      tags: [data]
+      operationId: getSeriesPeers
+      summary: Series for one target UID across all other sites.
+      parameters:
+        - name: uid
+          in: query
+          required: true
+          schema: { type: string }
+        - name: node
+          in: query
+          schema: { type: integer }
+        - name: minutes
+          in: query
+          schema: { type: integer }
+        - name: from
+          in: query
+          schema: { type: integer }
+        - name: to
+          in: query
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Peer series aligned to the same window.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PeerSeries" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /api/cluster/report:
+    post:
+      tags: [cluster]
+      operationId: postClusterReport
+      summary: Accept a batch of follower target metadata and probe rounds (leader).
+      security:
+        - node: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReportPayload" }
+      responses:
+        "200":
+          description: Report accepted. `dropped` counts rounds refused one by one (a time out of range, or a target not in the snapshot).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok, accepted, dropped]
+                properties:
+                  ok: { type: boolean }
+                  accepted: { type: integer }
+                  dropped: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/cluster/config:
+    get:
+      tags: [cluster]
+      operationId: getClusterConfig
+      summary: The configuration a follower pulls (leader).
+      security:
+        - node: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
+        - name: Fogping-Applied-Revision
+          in: header
+          description: The revision the follower runs now; shown in the leader's node list.
+          schema: { type: integer }
+        - name: Fogping-Version
+          in: header
+          schema: { type: string }
+      responses:
+        "200":
+          description: The leader's own active targets and their revision.
+          headers:
+            ETag:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LeaderConfig" }
+        "304":
+          description: Unchanged since the ETag sent.
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+  /api/cluster/nodes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    delete:
+      tags: [cluster]
+      operationId: revokeNode
+      summary: Revoke a follower's token (leader, needs an admin). It keeps probing its last configuration.
+      responses:
+        "200":
+          description: Revoked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/registration:
+    get:
+      tags: [registration]
+      operationId: getRegistration
+      summary: This instance's registration and the cluster node limit it gives.
+      responses:
+        "200":
+          description: Registration state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [registration]
+      operationId: installRegistration
+      summary: Install a registration key (needs an admin). It is verified offline and kept in the data directory.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [key]
+              properties:
+                key: { type: string, maxLength: 4096, description: "One line, starting FPK1." }
+      responses:
+        "200":
+          description: Installed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+    delete:
+      tags: [registration]
+      operationId: removeRegistration
+      summary: Remove the installed registration key (needs an admin). Nodes already in a cluster keep running.
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/branding:
+    get:
+      tags: [registration]
+      operationId: getBranding
+      summary: The custom header and footer lines, the logo's tag and the chart background. Header, footer and logo are empty while not registered.
+      responses:
+        "200":
+          description: Header and footer, plain text, and the logo's tag.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandingView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [registration]
+      operationId: setBranding
+      summary: Set the custom header and footer (registered, needs an admin), and/or the chart background (needs an admin; slate, forest and cream require registration).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Branding" }
+      responses:
+        "200":
+          description: Saved, as stored (trimmed).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandingView" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+        "415": { $ref: "#/components/responses/UnsupportedMediaType" }
+  /api/branding/logo:
+    get:
+      tags: [registration]
+      operationId: getLogo
+      summary: The custom logo image. 404 when none is set or while not registered.
+      responses:
+        "200":
+          description: The image, with an ETag that matches `logo` in GET /api/branding.
+          content:
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+        "304": { description: Not modified (If-None-Match). }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404":
+          description: No custom logo is set, or the instance is not registered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+    put:
+      tags: [registration]
+      operationId: setLogo
+      summary: Set the custom logo (registered, needs an admin).
+      description: "The body is the image: PNG, JPEG or GIF, at most 256 KB and 2048 pixels a side. SVG is refused."
+      requestBody:
+        required: true
+        content:
+          image/png: { schema: { type: string, format: binary } }
+          image/jpeg: { schema: { type: string, format: binary } }
+          image/gif: { schema: { type: string, format: binary } }
+      responses:
+        "200":
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandingView" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+        "413": { $ref: "#/components/responses/TooLarge" }
+    delete:
+      tags: [registration]
+      operationId: deleteLogo
+      summary: Remove the custom logo (needs an admin).
+      responses:
+        "200":
+          description: Removed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BrandingView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: fogping_session
+    bearer:
+      type: http
+      scheme: bearer
+      description: The read-only Zabbix token; accepted by `GET /api/stats` only.
+    node:
+      type: http
+      scheme: bearer
+      description: A cluster node's token, from `POST /api/cluster/join`; accepted by `GET /api/cluster/config` and `POST /api/cluster/report` only.
+  parameters:
+    TargetID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+  responses:
+    BadRequest:
+      description: Bad input.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unauthorized:
+      description: Missing or bad credential.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Forbidden:
+      description: Read-only for this caller (no login configured and not bound to localhost, a read-only account, a cluster follower for account changes, or a remote first-admin bootstrap) or a cross-origin browser request.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: No such target.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    MethodNotAllowed:
+      description: Wrong method for this path.
+      headers:
+        Allow:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Conflict:
+      description: The name is taken or belongs to a deleted target.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    TooLarge:
+      description: Request body too large.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    UnsupportedMediaType:
+      description: Content-Type is not `application/json`.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    RateLimited:
+      description: Too many failed attempts from this address.
+      headers:
+        Retry-After:
+          description: Seconds to wait.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Internal:
+      description: Server error.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [error, code]
+      properties:
+        error: { type: string, description: For a person. }
+        code:
+          type: string
+          description: For a program; fixed per status.
+          enum: [bad_request, unauthorized, forbidden, not_found, method_not_allowed, conflict,
+                 too_large, unsupported_media_type, rate_limited, unavailable, internal]
+    Ok:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean, const: true }
+    OptionSpec:
+      type: object
+      required: [key, label, kind]
+      properties:
+        key: { type: string }
+        label: { type: string }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+          description: Label in other languages, keyed by language code (zh, ja, ...).
+        help: { type: string }
+        placeholder: { type: string, description: Hint shown inside an empty input. }
+        unit: { type: string, description: 'Short suffix shown after the input, e.g. ms.' }
+        kind: { type: string }
+        required: { type: boolean }
+        default: {}
+        min: { type: integer }
+        max: { type: integer }
+        max_len: { type: integer }
+        choices: { type: array, items: { type: string } }
+        multiline: { type: boolean, description: String may hold newlines (one header per line). }
+        secret: { type: boolean, description: Masked in every answer and export; sending the mask back on update keeps the stored value. }
+    ProbeType:
+      type: object
+      required: [type, label, uses_port, options]
+      properties:
+        type: { type: string }
+        label: { type: string }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+          description: Label in other languages, keyed by language code. Plugins only.
+        icon:
+          type: string
+          enum: [globe, directory, mail, terminal, route, plug, activity]
+          description: The picture the UI shows for this type. Plugins only.
+        plugin: { type: boolean, description: Present and true when an external prober supplied this type. }
+        uses_port: { type: boolean }
+        default_port: { type: integer, description: Port a target gets when left 0. Plugins only. }
+        options: { type: array, items: { $ref: "#/components/schemas/OptionSpec" } }
+    PluginStatus:
+      type: object
+      required: [enabled, dir, loaded, rejected, installed, official]
+      properties:
+        enabled: { type: boolean, description: 'External probers load from dir. On by default; false only with --no-probes or --public-only.' }
+        dir: { type: string, description: 'The absolute directory plugins are loaded from: probes/ next to the binary first, else in the working directory.' }
+        loaded: { type: array, items: { type: string }, description: Types registered from dir at start. }
+        rejected:
+          type: array
+          description: Plugin directories skipped at start, with the reason.
+          items:
+            type: object
+            required: [name, reason]
+            properties:
+              name: { type: string }
+              reason: { type: string }
+              runtime: { type: string, description: 'Present when a script prober was refused because this interpreter (python3, ruby, bash, ...) is missing or too old; its type is not offered.' }
+              runtime_found: { type: string, description: 'Version found on this machine, when the interpreter is present but too old.' }
+              runtime_min: { type: string, description: 'Oldest interpreter version the plugin works on.' }
+              runtime_recommended: { type: string, description: 'Recommended interpreter version.' }
+        installed:
+          type: array
+          items: { type: string }
+          description: Plugin directory names under dir right now, loaded or not.
+        note: { type: string, description: 'Why nothing loaded (dir missing or untrusted), when that is the story.' }
+        official:
+          type: array
+          description: The probers that ship with fogping, installed or not.
+          items:
+            type: object
+            required: [type, label, icon, language, default_port]
+            properties:
+              type: { type: string }
+              label: { type: string }
+              icon: { type: string, enum: [globe, directory, mail, terminal, route, plug, activity] }
+              language: { type: string }
+              default_port: { type: integer, description: 0 when the prober takes no port. }
+              runtime:
+                type: object
+                description: 'Script probers only: the interpreter this machine needs.'
+                required: [interpreter]
+                properties:
+                  interpreter: { type: string }
+                  min: { type: string, description: Oldest version that works. }
+                  recommended: { type: string, description: Recommended version. }
+                  note: { type: string, description: 'Other tools the script calls, e.g. GNU coreutils.' }
+    TargetInput:
+      type: object
+      additionalProperties: false
+      properties:
+        id: { type: integer, format: int64, description: Ignored; the path id wins on PUT. }
+        name: { type: string }
+        type: { type: string, description: A probe type from `/api/probe-types`; `icmp` when empty. }
+        host: { type: string }
+        port: { type: integer }
+        pace: { type: string, enum: ["", fast, normal, slow] }
+        interval_sec: { type: integer }
+        options: { type: object, description: Keys per the type's spec (OPTIONS.md). }
+        group: { type: string, description: "Optional dashboard group, at most 64 characters." }
+        uid: { type: string, description: "Ignored; the server assigns it." }
+    Target:
+      type: object
+      required: [id, name, type, host, port, pace, interval_sec]
+      properties:
+        id: { type: integer, format: int64 }
+        uid: { type: string, description: "Identity kept through export, import and copied databases." }
+        name: { type: string }
+        type: { type: string }
+        host: { type: string }
+        port: { type: integer }
+        pace: { type: string }
+        interval_sec: { type: integer }
+        options: { type: object }
+        group: { type: string }
+        origin: { type: string, enum: [local, synced] }
+    Stats:
+      type: object
+      required: [rounds, p50, p90, p99, loss_pct, bursts, probe_errors]
+      properties:
+        rounds: { type: integer }
+        p50: { type: number }
+        p90: { type: number }
+        p99: { type: number }
+        loss_pct: { type: number }
+        bursts: { type: integer }
+        probe_errors: { type: integer }
+    TargetItem:
+      type: object
+      required: [id, uid, name, type, host, port, addr, interval_sec, interval_set, pace, origin, down, last_1h, last_24h]
+      properties:
+        id: { type: integer, format: int64 }
+        uid: { type: string }
+        name: { type: string }
+        group: { type: string }
+        origin: { type: string, enum: [local, synced], description: "synced: from the cluster leader." }
+        type: { type: string }
+        host: { type: string }
+        port: { type: integer }
+        addr: { type: string }
+        interval_sec: { type: integer, description: Effective interval. }
+        interval_set: { type: integer, description: Explicit override; 0 means from pace. }
+        pace: { type: string }
+        options: { type: object }
+        down: { type: boolean }
+        probe_error: { type: string, description: Why the latest round could not be measured. }
+        last_1h: { $ref: "#/components/schemas/Stats" }
+        last_24h: { $ref: "#/components/schemas/Stats" }
+    TargetsFile:
+      type: object
+      description: A `netping-targets` file; full schema in [targets.schema.json](targets.schema.json).
+      required: [format, version, targets]
+      properties:
+        format: { type: string, const: netping-targets }
+        version: { type: integer }
+        name: { type: string }
+        description: { type: string }
+        targets: { type: array, items: { type: object } }
+    ImportPlan:
+      type: object
+      required: [total, add, skip, invalid, dry_run, imported]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        total: { type: integer }
+        add:
+          type: array
+          items:
+            type: object
+            required: [row, type, host]
+            properties:
+              row: { type: integer }
+              name: { type: string }
+              type: { type: string }
+              host: { type: string }
+              port: { type: integer }
+              pace: { type: string }
+              interval: { type: integer }
+              options: { type: object }
+              group: { type: string }
+              uid: { type: string }
+              restores_history: { type: boolean }
+        skip:
+          type: array
+          items:
+            type: object
+            required: [row, name, code, reason]
+            properties:
+              row: { type: integer }
+              name: { type: string }
+              code: { type: string, enum: [exists, duplicate] }
+              reason: { type: string }
+        invalid:
+          type: array
+          items:
+            type: object
+            required: [row, error]
+            properties:
+              row: { type: integer }
+              name: { type: string }
+              error: { type: string }
+        dry_run: { type: boolean }
+        imported: { type: integer }
+    Round:
+      type: object
+      required: [t, s, r, ms]
+      properties:
+        t: { type: integer, format: int64, description: Unix seconds. }
+        s: { type: integer, description: Packets sent; 0 when the round could not be measured. }
+        r: { type: integer, description: Replies received. }
+        ms: { type: [array, "null"], items: { type: number } }
+        b: { type: boolean, description: Flagged as a loss burst. }
+        z: { type: number, description: Robust z-score behind the flag. }
+        e: { type: string, description: Why the round could not be measured. }
+    Bucket:
+      type: object
+      required: [t, loss, n]
+      properties:
+        t: { type: integer, format: int64 }
+        q: { type: array, items: { type: number }, description: "min, p50, p90, p99, max in ms." }
+        loss: { type: number, description: Percent of packets lost. }
+        sent: { type: integer, description: Packets sent. Absent for legacy buckets. }
+        jitter_n: { type: integer, description: Rounds with at least two replies. Omitted if zero or unknown. }
+        n: { type: integer }
+        bursts: { type: integer }
+        fog: { type: array, items: { type: number }, description: "p10, p25, p50, p75, p90 in ms. Absent when every packet was lost, and for buckets rolled up before fogping 1.7." }
+        p95: { type: number }
+        jitter: { type: number, description: Mean jitter in ms. }
+        max_loss: { type: number, description: Worst single round's loss in percent. }
+    Summary:
+      type: object
+      required: [window, counts, targets]
+      properties:
+        window: { type: integer, description: Seconds. }
+        counts:
+          type: object
+          description: Targets per status.
+          additionalProperties: { type: integer }
+        targets: { type: array, items: { $ref: "#/components/schemas/SummaryItem" } }
+    SummaryItem:
+      type: object
+      required: [id, uid, name, type, addr, status, p50, p95, jitter, loss_pct, bursts, rounds, hours]
+      properties:
+        id: { type: integer, format: int64 }
+        uid: { type: string }
+        name: { type: string }
+        group: { type: string }
+        type: { type: string }
+        addr: { type: string }
+        interval_sec: { type: integer, description: Probe interval on the reporting node; present on follower summaries. }
+        pace: { type: string, description: Probe pace on the reporting node; present on follower summaries. }
+        status: { type: string, enum: [down, loss, jitter, ok, nodata] }
+        probe_error: { type: string }
+        cert_expires: { type: integer, format: int64, description: "TLS certificate expiry (unix seconds), https targets only." }
+        http_phases:
+          type: object
+          description: Latest HTTP round's phase breakdown in milliseconds; failed names the stage that gave up when nothing answered.
+          properties:
+            dns_ms: { type: number }
+            tcp_ms: { type: number }
+            tls_ms: { type: number }
+            ttfb_ms: { type: number }
+            total_ms: { type: number }
+            failed: { type: string, enum: [dns, tcp, tls, ttfb, status, keyword] }
+        p50: { type: [number, "null"] }
+        p95: { type: [number, "null"] }
+        jitter: { type: [number, "null"] }
+        loss_pct: { type: [number, "null"] }
+        bursts: { type: integer }
+        rounds: { type: integer }
+        hours:
+          type: array
+          minItems: 24
+          maxItems: 24
+          items: { type: [number, "null"] }
+          description: Last 24 clock hours, oldest first; worst round's loss in percent, null when nothing was measured.
+    WireTarget:
+      type: object
+      required: [uid, name, type, host, port, pace, interval_sec]
+      properties:
+        uid: { type: string }
+        name: { type: string }
+        type: { type: string }
+        host: { type: string }
+        port: { type: integer }
+        pace: { type: string }
+        interval_sec: { type: integer }
+        options: { type: object }
+        group: { type: string }
+    LeaderConfig:
+      type: object
+      required: [protocol, revision, targets]
+      properties:
+        protocol: { type: integer, const: 1 }
+        revision: { type: integer, format: int64 }
+        targets: { type: array, items: { $ref: "#/components/schemas/WireTarget" } }
+        accounts:
+          $ref: "#/components/schemas/AccountsSnapshot"
+          description: The leader's whole account table, replaced whole on the follower. Absent only from a leader too old to send it.
+    AccountsSnapshot:
+      type: object
+      required: [version, next_id, users]
+      properties:
+        version: { type: integer, format: int64, description: Rises on every account change on the leader. }
+        next_id: { type: integer, format: int64 }
+        users:
+          type: array
+          items:
+            type: object
+            required: [id, username, role, password_hash, created_at, updated_at]
+            properties:
+              id: { type: integer, format: int64 }
+              username: { type: string }
+              role: { type: string, enum: [admin, readonly] }
+              password_hash: { type: string, description: "PBKDF2-HMAC-SHA256 hash. It travels so followers can sign people in while the leader is away; weak passwords are crackable from any node." }
+              created_at: { type: integer, format: int64 }
+              updated_at: { type: integer, format: int64 }
+    UserAccount:
+      type: object
+      required: [id, username, role, source]
+      properties:
+        id: { type: integer, format: int64, description: "0 for a command-line account." }
+        username: { type: string }
+        role: { type: string, enum: [admin, readonly] }
+        source: { type: string, enum: [cli, local, synced] }
+        created_at: { type: integer, format: int64 }
+        updated_at: { type: integer, format: int64 }
+    ClusterNode:
+      type: object
+      required: [id, name, created, last_seen, applied_revision, version, addr, revoked]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        created: { type: integer, format: int64 }
+        last_seen: { type: integer, format: int64, description: "0 = never pulled." }
+        applied_revision: { type: integer, format: int64 }
+        version: { type: string }
+        addr: { type: string }
+        revoked: { type: boolean }
+    Registration:
+      type: object
+      required: [available, registered, node_limit]
+      properties:
+        available: { type: boolean, description: This build carries a public key and can verify registration keys. }
+        registered: { type: boolean, description: "A valid, unexpired key is installed." }
+        node_limit: { type: integer, description: "Most cluster nodes, the leader included: 3 unregistered." }
+        id: { type: string }
+        licensee: { type: string }
+        nodes: { type: integer }
+        issued: { type: integer, format: int64 }
+        expires: { type: integer, format: int64, description: "Unix seconds; absent: never." }
+        expired: { type: boolean }
+        problem: { type: string, description: Why an installed key file is not used. }
+    Branding:
+      type: object
+      additionalProperties: false
+      properties:
+        header: { type: string, maxLength: 120, description: "Plain text, one line." }
+        footer: { type: string, maxLength: 240, description: "Plain text, one line." }
+        chart_bg: { type: string, enum: ["", dark, light, slate, forest, cream], description: "Chart canvas background. dark (the original canvas) and light are free; slate, forest and cream require registration. Sent alone, the header and footer are left as they are." }
+    BrandingView:
+      type: object
+      properties:
+        header: { type: string }
+        footer: { type: string }
+        chart_bg: { type: string, enum: ["", dark, light, slate, forest, cream], description: "Saved chart background; registered-only backgrounds are omitted while unregistered." }
+        logo: { type: string, description: "Changes with the custom logo; empty for none. GET /api/branding/logo serves it." }
+    ClusterInfo:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, enum: [standalone, leader, follower] }
+        revision: { type: integer, format: int64, description: Leader. }
+        leader_flag: { type: boolean, description: "Leader: started with --leader, so the web UI cannot stop it leading." }
+        node_limit: { type: integer, description: "Leader: effective node limit (3 without registration, or the registration key limit), the leader included." }
+        nodes: { type: array, items: { $ref: "#/components/schemas/ClusterNode" }, description: Leader. }
+        leader: { type: string, description: Follower. }
+        node_name: { type: string, description: Follower. }
+        node_id: { type: integer, format: int64, description: Follower. }
+        status:
+          type: object
+          description: Follower.
+          properties:
+            applied_revision: { type: integer, format: int64 }
+            last_sync: { type: integer, format: int64 }
+            last_attempt: { type: integer, format: int64 }
+            last_error: { type: string }
+            conflicts:
+              type: array
+              description: "The leader's targets not probed here for a name clash; the local target wins."
+              items:
+                type: object
+                properties:
+                  uid: { type: string }
+                  name: { type: string }
+                  kind: { type: string, enum: [local, synced, stopped, deleted], description: What holds the name here. }
+                  reason: { type: string, description: The kind in English words. }
+            skipped:
+              type: array
+              items:
+                type: object
+                properties:
+                  uid: { type: string }
+                  name: { type: string }
+                  reason: { type: string }
+        stopped:
+          type: array
+          description: "Follower: synced targets stopped here."
+          items:
+            type: object
+            properties:
+              id: { type: integer, format: int64 }
+              uid: { type: string }
+              name: { type: string }
+    Site:
+      type: object
+      required: [id, name, self, role, status, version, last_seen, last_report_at, target_count]
+      properties:
+        id: { type: integer, format: int64, description: 0 for this host. }
+        name: { type: string }
+        self: { type: boolean }
+        role: { type: string }
+        status: { type: string, enum: [online, delayed, offline] }
+        version: { type: string }
+        addr: { type: string }
+        last_seen: { type: integer, format: int64 }
+        last_report_at: { type: integer, format: int64 }
+        applied_revision: { type: integer, format: int64 }
+        target_count: { type: integer }
+    ReportPayload:
+      type: object
+      required: [protocol, targets, rounds]
+      properties:
+        protocol: { type: integer }
+        targets_complete: { type: boolean }
+        dropped: { type: integer, format: int64, description: Rounds the follower gave up on since its last successful report. }
+        targets:
+          type: array
+          items:
+            type: object
+            required: [uid, name, type, host, port, interval_sec, pace, origin]
+            properties:
+              uid: { type: string }
+              name: { type: string }
+              type: { type: string }
+              host: { type: string }
+              port: { type: integer }
+              interval_sec: { type: integer }
+              pace: { type: string }
+              group: { type: string }
+              origin: { type: string, enum: [local, synced] }
+        rounds:
+          type: array
+          items:
+            type: object
+            required: [uid, t, s, r]
+            properties:
+              uid: { type: string }
+              t: { type: integer, format: int64 }
+              s: { type: integer, description: Packets sent. }
+              r: { type: integer, description: Replies received. }
+              ms: { type: array, items: { type: number } }
+              b: { type: boolean }
+              z: { type: number }
+              e: { type: string }
+    PeerSeries:
+      type: object
+      required: [uid, from, to, peers]
+      properties:
+        uid: { type: string }
+        from: { type: integer, description: Unix seconds. }
+        to: { type: integer, description: Unix seconds. }
+        peers:
+          type: array
+          items:
+            type: object
+            required: [id, name, self, status, last_report_at, has_target]
+            properties:
+              id: { type: integer, description: 0 for this host. }
+              name: { type: string }
+              self: { type: boolean }
+              status: { type: string, enum: [online, delayed, offline] }
+              last_report_at: { type: integer }
+              has_target: { type: boolean, description: Whether this site probes the target at all. }
+              series: { $ref: "#/components/schemas/Series" }
+    Series:
+      type: object
+      required: [tier]
+      properties:
+        tier: { type: string, enum: [raw, hourly] }
+        rounds: { type: array, items: { $ref: "#/components/schemas/Round" } }
+        buckets: { type: array, items: { $ref: "#/components/schemas/Bucket" } }
+    StatsTarget:
+      type: object
+      required: [id, name, rounds, bursts, probe_errors]
+      properties:
+        id: { type: integer, format: int64 }
+        name: { type: string }
+        rounds: { type: integer }
+        p50: { type: number }
+        p90: { type: number }
+        p99: { type: number }
+        loss_pct: { type: number }
+        bursts: { type: integer }
+        up: { type: integer, enum: [0, 1] }
+        probe_errors: { type: integer }
+    StatsReport:
+      type: object
+      required: [window_sec, targets]
+      properties:
+        window_sec: { type: integer }
+        targets: { type: array, items: { $ref: "#/components/schemas/StatsTarget" } }

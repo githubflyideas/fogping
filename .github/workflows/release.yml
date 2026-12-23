@@ -1,0 +1,74 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  goreleaser:
+    # Pinned: ubuntu-latest moved to 26.04, whose amd64v3 package
+    # variants ship a musl libc.a compiled for x86-64-v3 (BMI1 andn in
+    # TLS init) -- the binary died with Illegal instruction on baseline
+    # KVM guests despite -march=x86-64, which cannot fix precompiled
+    # libc. 24.04 packages are baseline. The qemu guard below is the
+    # real protection if this ever moves again.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      # musl for the CGO/SQLite static link: glibc static binaries carry
+      # AVX-512 ifunc variants and crash with Illegal instruction on
+      # baseline CPUs. See .goreleaser.yaml.
+      - run: sudo apt-get update && sudo apt-get install -y musl-tools qemu-user
+      # The traceroute prober is Rust, built musl-static for the package
+      # (scripts/build-probes.sh, run by goreleaser's before hook).
+      - run: rustup target add x86_64-unknown-linux-musl
+      # Build once with the exact release flags and run it on an
+      # emulated baseline CPU (qemu64: no SSE3/BMI/AVX). If the
+      # toolchain or libc is above baseline this fails BEFORE
+      # anything is published.
+      - run: |
+          CGO_ENABLED=1 GOAMD64=v1 CC=musl-gcc \
+          CGO_CFLAGS='-march=x86-64 -mtune=generic' CGO_LDFLAGS='-march=x86-64' \
+          go build -trimpath -ldflags '-s -w -linkmode external -extldflags -static' -o /tmp/fogping-baseline-check .
+          qemu-x86_64 -cpu qemu64 /tmp/fogping-baseline-check --version
+      # Same guard for the two compiled probers in the package (ldap,
+      # traceroute), built exactly as goreleaser's before hook builds them.
+      # They read one JSON request on stdin; empty stdin is an error answer,
+      # not a crash — a signal exit (>=128, e.g. SIGILL) fails the release.
+      - run: |
+          scripts/build-probes.sh /tmp/probes-check
+          for p in ldap traceroute; do
+            bin=/tmp/probes-check/probes/$p/probe
+            if readelf -n "$bin" | grep -qE 'x86-64-v[23]'; then echo "$p: ISA level above baseline"; exit 1; fi
+            qemu-x86_64 -cpu qemu64 "$bin" </dev/null >/dev/null || rc=$?
+            rc=${rc:-0}
+            if [ "$rc" -ge 128 ]; then echo "$p: died with signal under qemu64 (rc=$rc)"; exit 1; fi
+            echo "$p: qemu64 ok (rc=$rc)"
+          done
+      - uses: goreleaser/goreleaser-action@e435ccd777264be153ace6237001ef4d979d3a7a # v6.4.0
+        with:
+          version: '~> v2'
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
+      # Guard the baseline promise: no x86-64-v2/v3 ISA requirement in
+      # the shipped binary. (Go's runtime-dispatched AVX code is fine;
+      # it is CPUID-gated. The glibc static link's ISA note was not.)
+      - run: |
+          bin=$(find dist -name fogping -type f | head -1)
+          test -n "$bin"
+          if readelf -n "$bin" | grep -qE 'x86-64-v[23]'; then echo 'ISA level above baseline'; exit 1; fi
+          qemu-x86_64 -cpu qemu64 "$bin" --version
+      # The shipped tarball carries probes/ with all five official probers.
+      - run: |
+          tarball=$(find dist -name '*.tar.gz' | head -1)
+          test -n "$tarball"
+          for p in dns ldap smtp ssh traceroute; do
+            tar -tzf "$tarball" | grep -qx "probes/$p/manifest.json" || { echo "missing probes/$p/manifest.json in $tarball"; exit 1; }
+            tar -tzf "$tarball" | grep -qx "probes/$p/probe" || { echo "missing probes/$p/probe in $tarball"; exit 1; }
+          done
+          tar -tzf "$tarball" | sort

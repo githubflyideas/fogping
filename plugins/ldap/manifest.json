@@ -1,0 +1,37 @@
+{
+  "protocol": "fogping-probe/1",
+  "type": "ldap",
+  "label": "LDAP",
+  "labels": {"zh": "LDAP 目录", "ja": "LDAP ディレクトリ", "es": "LDAP Directorio", "ar": "LDAP الدليل", "fr": "LDAP Annuaire", "ru": "LDAP Каталог"},
+  "icon": "directory",
+  "uses_port": true,
+  "default_port": 389,
+  "options": [
+    {
+      "key": "security",
+      "label": "Security",
+      "labels": {"zh": "安全", "ja": "セキュリティ", "es": "Seguridad", "ar": "الأمان", "fr": "Sécurité", "ru": "Безопасность"},
+      "kind": "choice",
+      "default": "none",
+      "choices": [
+        "none",
+        "starttls",
+        "ldaps"
+      ],
+      "help": "none: port 389. starttls: port 389, upgraded to TLS. ldaps: port 636, TLS from the first byte. Certificates are always verified."
+    },
+    {
+      "key": "stage",
+      "label": "Measure until",
+      "labels": {"zh": "测量到", "ja": "測定範囲", "es": "Medir hasta", "ar": "القياس حتى", "fr": "Mesurer jusqu'à", "ru": "Измерять до"},
+      "kind": "choice",
+      "default": "rootdse",
+      "choices": [
+        "connect",
+        "bind",
+        "rootdse"
+      ],
+      "help": "connect: TCP and TLS only. bind: also an anonymous bind. rootdse: also reading the server's root DSE, which proves the directory is answering queries."
+    }
+  ]
+}

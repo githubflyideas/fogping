@@ -1,0 +1,33 @@
+{
+  "protocol": "fogping-probe/1",
+  "type": "traceroute",
+  "label": "TRACE",
+  "labels": {"zh": "路由追踪", "ja": "経路追跡", "es": "Ruta", "ar": "تتبع المسار", "fr": "Route", "ru": "Трассировка"},
+  "icon": "route",
+  "uses_port": false,
+  "default_port": 0,
+  "options": [
+    {
+      "key": "hop",
+      "label": "Hop",
+      "labels": {"zh": "第几跳", "ja": "ホップ", "es": "Salto", "ar": "قفزة", "fr": "Saut", "ru": "Хоп"},
+      "kind": "int",
+      "default": 0,
+      "min": 0,
+      "max": 64,
+      "placeholder": "0",
+      "help": "0 measures the destination itself. N measures the Nth router on the way there, like one line of mtr. IPv4 only, Linux only."
+    },
+    {
+      "key": "udp_port",
+      "label": "UDP port",
+      "labels": {"zh": "UDP 端口", "ja": "UDPポート", "es": "Puerto UDP", "ar": "منفذ UDP", "fr": "Port UDP", "ru": "Порт UDP"},
+      "kind": "int",
+      "default": 33434,
+      "min": 1,
+      "max": 65535,
+      "placeholder": "33434",
+      "help": "The destination port of the probe packets. Traceroute's classic 33434 is almost always closed, which is what makes the destination answer."
+    }
+  ]
+}

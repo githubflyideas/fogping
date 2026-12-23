@@ -1,0 +1,46 @@
+{
+  "protocol": "fogping-probe/1",
+  "type": "dns",
+  "label": "DNS",
+  "labels": {"zh": "DNS 域名", "ja": "DNS 名前解決", "es": "DNS", "ar": "DNS", "fr": "DNS", "ru": "DNS"},
+  "icon": "globe",
+  "uses_port": true,
+  "default_port": 53,
+  "runtime": {"interpreter": "python3", "min": "3.6", "recommended": "3.15"},
+  "options": [
+    {
+      "key": "query",
+      "label": "Name to look up",
+      "labels": {"zh": "要查询的名称", "ja": "調べる名前", "es": "Nombre a consultar", "ar": "الاسم المطلوب", "fr": "Nom à rechercher", "ru": "Имя для запроса"},
+      "kind": "string",
+      "required": true,
+      "max_len": 253,
+      "placeholder": "example.com",
+      "help": "The name asked of the DNS server (the target's host), for example example.com"
+    },
+    {
+      "key": "record",
+      "label": "Record type",
+      "labels": {"zh": "记录类型", "ja": "レコード種別", "es": "Tipo de registro", "ar": "نوع السجل", "fr": "Type d'enregistrement", "ru": "Тип записи"},
+      "kind": "choice",
+      "default": "A",
+      "choices": [
+        "A",
+        "AAAA",
+        "MX",
+        "NS",
+        "TXT",
+        "CNAME",
+        "SOA"
+      ]
+    },
+    {
+      "key": "require_answer",
+      "label": "Require an answer",
+      "labels": {"zh": "要求有应答", "ja": "回答を必須にする", "es": "Exigir respuesta", "ar": "اشتراط إجابة", "fr": "Exiger une réponse", "ru": "Требовать ответ"},
+      "kind": "bool",
+      "default": true,
+      "help": "On: a reply with no records (NODATA) counts as lost. Off: any NOERROR reply counts."
+    }
+  ]
+}

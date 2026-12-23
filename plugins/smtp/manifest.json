@@ -1,0 +1,47 @@
+{
+  "protocol": "fogping-probe/1",
+  "type": "smtp",
+  "label": "SMTP",
+  "labels": {"zh": "SMTP 邮件", "ja": "SMTP メール", "es": "SMTP Correo", "ar": "SMTP البريد", "fr": "SMTP Courriel", "ru": "SMTP Почта"},
+  "icon": "mail",
+  "uses_port": true,
+  "default_port": 25,
+  "runtime": {"interpreter": "ruby", "min": "2.5", "recommended": "4.0"},
+  "options": [
+    {
+      "key": "security",
+      "label": "Security",
+      "labels": {"zh": "安全", "ja": "セキュリティ", "es": "Seguridad", "ar": "الأمان", "fr": "Sécurité", "ru": "Безопасность"},
+      "kind": "choice",
+      "default": "none",
+      "choices": [
+        "none",
+        "starttls",
+        "tls"
+      ],
+      "help": "none: port 25. starttls: port 587, upgrade after EHLO. tls: port 465, TLS from the first byte. Certificates are always verified."
+    },
+    {
+      "key": "stage",
+      "label": "Measure until",
+      "labels": {"zh": "测量到", "ja": "測定範囲", "es": "Medir hasta", "ar": "القياس حتى", "fr": "Mesurer jusqu'à", "ru": "Измерять до"},
+      "kind": "choice",
+      "default": "ehlo",
+      "choices": [
+        "banner",
+        "ehlo"
+      ],
+      "help": "banner: the server's 220 greeting. ehlo: also a complete answer to EHLO (including TLS when security is starttls or tls)."
+    },
+    {
+      "key": "helo_name",
+      "label": "EHLO name",
+      "labels": {"zh": "EHLO 名称", "ja": "EHLO名", "es": "Nombre EHLO", "ar": "اسم EHLO", "fr": "Nom EHLO", "ru": "Имя EHLO"},
+      "kind": "string",
+      "default": "fogping.invalid",
+      "max_len": 253,
+      "placeholder": "fogping.invalid",
+      "help": "What we call ourselves in EHLO: letters, digits, dots and hyphens only"
+    }
+  ]
+}

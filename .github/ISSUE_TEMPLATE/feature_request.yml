@@ -1,0 +1,20 @@
+name: Feature request
+description: Something fogping should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation and the question you want answered, before the solution. "I need to know when the VPN to the branch office starts dropping packets in the evening" helps more than "add alerts".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like fogping to do?
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you handle it today?
+      description: Another tool, a script, nothing.

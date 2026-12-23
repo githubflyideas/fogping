@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Sign in — fogping</title>
+<script>
+  // Theme before first paint, from the same setting the console writes (fp_theme).
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('fp_theme'); } catch (e) {}
+    document.documentElement.dataset.theme = t === 'dark' || t === 'dusk' ? t : 'light';
+  })();
+</script>
+<style>
+  :root, [data-theme="light"] {
+    --bg:#f5f6f7; --panel:#ffffff; --line:#dde1e5; --ctl:#848d96;
+    --ink:#1b1f23; --dim:#5a636c; --signal:#0b6e75; --on-signal:#ffffff;
+    --warn:#8a5300; --alert:#b3261e;
+  }
+  [data-theme="dark"] {
+    --bg:#0d1113; --panel:#151a1d; --line:#2a3338; --ctl:#66727a;
+    --ink:#e5eaed; --dim:#97a3ab; --signal:#5fd3cf; --on-signal:#0d1113;
+    --warn:#f0b44c; --alert:#ff8a7a;
+  }
+  [data-theme="dusk"] {
+    --bg:#1b1f2a; --panel:#232836; --line:#363d4f; --ctl:#7a8296;
+    --ink:#ece8df; --dim:#aaa79f; --signal:#e8b27c; --on-signal:#1b1f2a;
+    --warn:#e6d36a; --alert:#ff8f86;
+  }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--ink);
+         font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+         min-height:100vh; display:flex; align-items:center; justify-content:center; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px;
+          padding:34px 38px; width:min(360px, 92vw); }
+  .mark { color:var(--signal); font-weight:700; font-size:20px; letter-spacing:.05em; }
+  :focus-visible { outline:2px solid var(--signal); outline-offset:2px; }
+  .sub { color:var(--dim); font-size:13px; margin:6px 0 22px; }
+  label { display:block; color:var(--dim); font-size:11px; letter-spacing:.08em; margin:14px 0 6px; }
+  input { width:100%; font:inherit; font-size:14px; color:var(--ink);
+          background:var(--bg); border:1px solid var(--ctl); border-radius:4px; padding:10px 12px; }
+  input:focus { outline:none; border-color:var(--signal); }
+  [dir="rtl"] input { text-align:right; }
+  [dir="rtl"] input[type="password"], [dir="rtl"] #user { direction:ltr; text-align:right; }
+  button { width:100%; margin-top:22px; font:inherit; font-size:14px; font-weight:600;
+           background:var(--signal); color:var(--on-signal); border:1px solid var(--signal);
+           border-radius:4px; padding:11px; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  button:disabled { opacity:.6; cursor:default; }
+  .err { color:var(--alert); font-size:13px; margin-top:12px; min-height:18px; }
+  .caps { color:var(--warn); font-size:13px; margin-top:6px; }
+</style>
+</head>
+<body>
+<main class="card">
+  <h1 class="mark">fogping <span aria-hidden="true">●</span></h1>
+  <p class="sub" id="sub">Sign in to fogping</p>
+  <form id="form">
+    <label for="user" id="lUser">USERNAME</label><input id="user" autocomplete="username" autofocus>
+    <label for="pass" id="lPass">PASSWORD</label><input id="pass" type="password" autocomplete="current-password" aria-describedby="caps">
+    <p class="caps" id="caps" aria-live="polite"></p>
+    <button id="go" type="submit">Sign in</button>
+  </form>
+  <div class="err" id="err" role="alert"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+// The same seven languages as the console; the console's choice (fp_lang) wins,
+// then the browser's.
+const DICT = {
+  en: { sub:'Sign in to fogping', user:'USERNAME', pass:'PASSWORD', go:'Sign in', wrong:'Wrong username or password',
+        wait:'Too many failed attempts — try again in {0}', s:'{0} s', m:'{0} min', caps:'Caps Lock is on', net:'Cannot reach the server' },
+  zh: { sub:'登录 fogping', user:'用户名', pass:'密码', go:'登录', wrong:'用户名或密码错误',
+        wait:'失败次数过多，请在 {0} 后重试', s:'{0} 秒', m:'{0} 分钟', caps:'大写锁定已开启', net:'无法连接服务器' },
+  es: { sub:'Inicia sesión en fogping', user:'USUARIO', pass:'CONTRASEÑA', go:'Iniciar sesión', wrong:'Usuario o contraseña incorrectos',
+        wait:'Demasiados intentos fallidos: inténtalo de nuevo en {0}', s:'{0} s', m:'{0} min', caps:'Bloq Mayús está activado', net:'No se puede contactar con el servidor' },
+  ar: { sub:'تسجيل الدخول إلى fogping', user:'اسم المستخدم', pass:'كلمة المرور', go:'تسجيل الدخول', wrong:'اسم المستخدم أو كلمة المرور غير صحيحة',
+        wait:'محاولات فاشلة كثيرة، حاول مجددًا بعد {0}', s:'{0} ث', m:'{0} د', caps:'مفتاح Caps Lock مفعّل', net:'تعذّر الاتصال بالخادم' },
+  fr: { sub:'Connexion à fogping', user:'NOM D’UTILISATEUR', pass:'MOT DE PASSE', go:'Se connecter', wrong:'Nom d’utilisateur ou mot de passe incorrect',
+        wait:'Trop d’échecs : réessayez dans {0}', s:'{0} s', m:'{0} min', caps:'Verr. Maj. est activé', net:'Impossible de joindre le serveur' },
+  ru: { sub:'Вход в fogping', user:'ИМЯ ПОЛЬЗОВАТЕЛЯ', pass:'ПАРОЛЬ', go:'Войти', wrong:'Неверное имя пользователя или пароль',
+        wait:'Слишком много неудачных попыток, повторите через {0}', s:'{0} с', m:'{0} мин', caps:'Включён Caps Lock', net:'Не удаётся связаться с сервером' },
+  ja: { sub:'fogping にサインイン', user:'ユーザー名', pass:'パスワード', go:'サインイン', wrong:'ユーザー名またはパスワードが違います',
+        wait:'失敗が続いたため、{0}後にもう一度お試しください', s:'{0} 秒', m:'{0} 分', caps:'Caps Lock がオンです', net:'サーバーに接続できません' },
+};
+let lang = null;
+try { lang = localStorage.getItem('fp_lang'); } catch (e) {}
+if (!DICT[lang]) {
+  const n = (navigator.language || 'en').toLowerCase();
+  lang = Object.keys(DICT).find(l => n.startsWith(l)) || 'en';
+}
+const T = (k, ...a) => (DICT[lang][k] ?? DICT.en[k]).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? '');
+document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
+document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+$('sub').textContent = T('sub'); $('lUser').textContent = T('user'); $('lPass').textContent = T('pass');
+$('go').textContent = T('go');
+document.title = T('go') + ' — fogping';
+
+async function login() {
+  $('err').textContent = '';
+  $('go').disabled = true;
+  try {
+    const res = await fetch('/api/login', { method:'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user: $('user').value, pass: $('pass').value }) });
+    if (res.ok) { location.href = '/'; return; }
+    if (res.status === 429) {
+      const s = +res.headers.get('Retry-After') || 0;
+      $('err').textContent = T('wait', s >= 120 ? T('m', Math.ceil(s / 60)) : T('s', s));
+    } else $('err').textContent = T('wrong');
+  } catch (e) {
+    $('err').textContent = T('net');
+  }
+  $('go').disabled = false;
+}
+$('form').addEventListener('submit', e => { e.preventDefault(); login(); });
+// Caps Lock hint: the state is read from any key or mouse event (a focus event
+// does not carry it) and shown only while the password field has focus.
+let capsOn = false;
+const showCaps = () => {
+  $('caps').textContent = capsOn && document.activeElement === $('pass') ? T('caps') : '';
+};
+const readCaps = e => {
+  if (typeof e.getModifierState === 'function') { capsOn = e.getModifierState('CapsLock'); showCaps(); }
+};
+for (const type of ['keydown', 'keyup', 'mousedown']) document.addEventListener(type, readCaps);
+$('pass').addEventListener('focus', showCaps);
+$('pass').addEventListener('blur', showCaps);
+</script>
+</body>
+</html>

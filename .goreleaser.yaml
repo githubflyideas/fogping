@@ -1,0 +1,115 @@
+# GoReleaser — linux/amd64 only. SQLite (mattn/go-sqlite3) needs CGO, which rules out
+# cross-compiling to darwin and arm64 from the release runner. scp-and-run stays the
+# primary path; the Homebrew tap is gone with the macOS builds.
+version: 2
+
+project_name: fogping
+
+before:
+  hooks:
+    # The five official probers, built into dist-probes/probes/ for the
+    # archive below: ldap and traceroute compiled static at the baseline
+    # CPU, the three scripts copied as they are.
+    - scripts/build-probes.sh dist-probes
+
+builds:
+  - id: fogping
+    main: .
+    binary: fogping
+    env:
+      - CGO_ENABLED=1
+      # Baseline x86-64 only, end to end. GOAMD64=v1 pins the Go code, and
+      # musl + -march=x86-64 pin the C side: a glibc static link drags in
+      # AVX/AVX-512 ifunc variants (the ELF ends up marked x86-64-v3) and
+      # dies with "Illegal instruction" on CPUs/hypervisors without them.
+      - GOAMD64=v1
+      - CC=musl-gcc
+      - CGO_CFLAGS=-march=x86-64 -mtune=generic
+      - CGO_LDFLAGS=-march=x86-64
+    flags:
+      - -trimpath
+    # The same tags as the Docker image: the time zone database inside the binary
+    # (a bare host may have none) and no loadable SQLite extensions.
+    tags:
+      - timetzdata
+      - sqlite_omit_load_extension
+    ldflags:
+      # Static link: CGO otherwise ties the binary to the builder glibc, so one built
+      # on Ubuntu 24 refuses to start on anything older. Static keeps "copy it over
+      # and run it" true, which is the whole point of this project.
+      - -s -w -X main.version={{ .Version }} -linkmode external -extldflags -static
+    goos: [linux]
+    goarch: [amd64]
+
+# Tarballs for the "scp and run" crowd: the fogping binary, LICENSE, and
+# probes/ with the five official probers, which fogping loads by default
+# (--no-probes turns them off). No clean.sh: storage is SQLite now and
+# retention is handled in-process by --days.
+archives:
+  - id: tar
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}-v{{ .Version }}-{{ .Os }}-{{ .Arch }}"
+    # Owner root (uid/gid 0) instead of the CI runner's 1001, so `tar -x` run as
+    # root inside a container or user namespace does not fail on chown.
+    builds_info:
+      owner: root
+      group: root
+    files:
+      - src: LICENSE
+        info:
+          owner: root
+          group: root
+      - src: dist-probes/probes/dns/manifest.json
+        dst: probes/dns/manifest.json
+        info: { owner: root, group: root, mode: 0644 }
+      - src: dist-probes/probes/dns/probe
+        dst: probes/dns/probe
+        info: { owner: root, group: root, mode: 0755 }
+      - src: dist-probes/probes/ldap/manifest.json
+        dst: probes/ldap/manifest.json
+        info: { owner: root, group: root, mode: 0644 }
+      - src: dist-probes/probes/ldap/probe
+        dst: probes/ldap/probe
+        info: { owner: root, group: root, mode: 0755 }
+      - src: dist-probes/probes/smtp/manifest.json
+        dst: probes/smtp/manifest.json
+        info: { owner: root, group: root, mode: 0644 }
+      - src: dist-probes/probes/smtp/probe
+        dst: probes/smtp/probe
+        info: { owner: root, group: root, mode: 0755 }
+      - src: dist-probes/probes/ssh/manifest.json
+        dst: probes/ssh/manifest.json
+        info: { owner: root, group: root, mode: 0644 }
+      - src: dist-probes/probes/ssh/probe
+        dst: probes/ssh/probe
+        info: { owner: root, group: root, mode: 0755 }
+      - src: dist-probes/probes/traceroute/manifest.json
+        dst: probes/traceroute/manifest.json
+        info: { owner: root, group: root, mode: 0644 }
+      - src: dist-probes/probes/traceroute/probe
+        dst: probes/traceroute/probe
+        info: { owner: root, group: root, mode: 0755 }
+
+checksum:
+  name_template: "SHA256SUMS"
+
+
+release:
+  github:
+    owner: githubflyideas
+    name: fogping
+  header: |
+    ## Install
+
+    ```bash
+    tar --no-same-owner -xzf fogping-*-linux-amd64.tar.gz && ./fogping
+    ```
+    One package, unpack and run: the fogping binary plus `probes/` with the five
+    official probe plugins (DNS, LDAP, SMTP, SSH, traceroute), loaded by default.
+    A plugin runs with fogping's privileges; fogping refuses a `probes/` directory
+    or file others can write to, and `--no-probes` turns plugins off. The DNS, SMTP
+    and SSH plugins are scripts and need python3, ruby and bash on the machine;
+    Settings -> Plugins says so when one is missing.
+    Storage is SQLite; history is kept for 93 days by default (`--days=N` for less; 93 is the max).
+    linux/amd64 only in this release — SQLite needs CGO, so the other platforms are
+    not cross-compiled here.
