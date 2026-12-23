@@ -25,13 +25,6 @@ updates:
     groups:
       cargo-minor-and-patch:
         update-types: [minor, patch]
-  - package-ecosystem: npm
-    directory: "/browser"
-    schedule:
-      interval: weekly
-    groups:
-      npm-minor-and-patch:
-        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: "/"
     schedule:
