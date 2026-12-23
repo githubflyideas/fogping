@@ -55,14 +55,17 @@ type Store struct {
 	start    time.Time
 
 	flushMu  sync.Mutex // one Flush at a time, from taking the batch to committing it
-	wmu      sync.Mutex // guards pending
+	wmu      sync.Mutex // guards pending, waiters, closing
+	wcond    *sync.Cond // signalled when pending drains or the store closes
 	pending  []pendingRound
+	waiters  int           // Append callers blocked on a full pending buffer
+	closing  bool          // Close started: waiters wake and enqueue, nothing is dropped
 	flushSig chan struct{} // buffered(1): non-blocking wakeup when pending reaches flushBatchSize
-	// Dropped pending rounds are never silent: counted here and logged
-	// (throttled) by noteDropped.
-	droppedPending  atomic.Int64
-	lastDropLog     atomic.Int64 // unix nano
-	lastFlushErrLog atomic.Int64 // unix nano
+	// Backpressure is never silent: waits are counted here and logged
+	// (throttled) by noteWait.
+	backpressureWaits atomic.Int64
+	lastWaitLog       atomic.Int64 // unix nano
+	lastFlushErrLog   atomic.Int64 // unix nano
 }
 
 type pendingRound struct {
@@ -173,6 +176,7 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 		start:    time.Now(),
 		flushSig: make(chan struct{}, 1),
 	}
+	s.wcond = sync.NewCond(&s.wmu)
 	for _, t := range targets {
 		if err := s.EnsureTarget(t); err != nil {
 			return nil, err
@@ -182,7 +186,18 @@ func NewStore(dir string, targets []TargetCfg) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return errors.Join(s.Flush(), s.ro.Close(), s.db.Close()) }
+// Close wakes any Append callers blocked on a full pending buffer, waits
+// for them to enqueue, then does the final flush. Nothing is dropped.
+func (s *Store) Close() error {
+	s.wmu.Lock()
+	s.closing = true
+	s.wcond.Broadcast()
+	for s.waiters > 0 {
+		s.wcond.Wait()
+	}
+	s.wmu.Unlock()
+	return errors.Join(s.Flush(), s.ro.Close(), s.db.Close())
+}
 
 // EnsureTarget registers a target in the live set (creating a bare row if the name
 // is unknown, which only tests rely on) and replays its last 24h into the ring, so
@@ -340,40 +355,54 @@ func (s *Store) Append(name string, r Round) error {
 	}
 
 	s.wmu.Lock()
-	s.pending = append(s.pending, pendingRound{id: id, r: r})
-	dropped := 0
-	if len(s.pending) > maxPendingRounds {
-		// Drop the oldest buffered rounds to keep memory strictly bounded
-		// during prolonged DB stalls; counted and logged, never silent.
-		dropped = len(s.pending) - maxPendingRounds
-		s.pending = s.pending[dropped:]
-	}
-	n := len(s.pending)
-	s.wmu.Unlock()
-	if dropped > 0 {
-		s.noteDropped(dropped)
-	}
-	// Signal the background flush loop without blocking probe/caller
-	// goroutines on SQLite I/O.
-	if n >= flushBatchSize && s.flushSig != nil {
-		select {
-		case s.flushSig <- struct{}{}:
-		default:
+	waited := false
+	for len(s.pending) >= maxPendingRounds && !s.closing {
+		// Backpressure: the buffer is full because the database is stalled.
+		// Block the caller rather than drop a round; the flush loop drains
+		// pending and broadcasts, and Close broadcasts too. Waiting releases
+		// wmu, so the flusher can always make progress.
+		if !waited {
+			waited = true
+			s.waiters++
+			s.noteWait()
+			s.signalFlush()
 		}
+		s.wcond.Wait()
+	}
+	s.pending = append(s.pending, pendingRound{id: id, r: r})
+	n := len(s.pending)
+	if waited {
+		s.waiters--
+		s.wcond.Broadcast() // let Close see waiters drain
+	}
+	s.wmu.Unlock()
+	if n >= flushBatchSize {
+		s.signalFlush()
 	}
 	return nil
 }
 
-// noteDropped records dropped pending rounds and logs at most once a
-// minute, with the running total, so data loss is always visible.
-func (s *Store) noteDropped(n int) {
-	total := s.droppedPending.Add(int64(n))
-	now := time.Now().UnixNano()
-	last := s.lastDropLog.Load()
-	if now-last < int64(time.Minute) || !s.lastDropLog.CompareAndSwap(last, now) {
+// signalFlush wakes the flush loop without blocking.
+func (s *Store) signalFlush() {
+	if s.flushSig == nil {
 		return
 	}
-	log.Printf("store: dropped %d buffered rounds (pending cap %d, total dropped %d); database unavailable or too slow", n, maxPendingRounds, total)
+	select {
+	case s.flushSig <- struct{}{}:
+	default:
+	}
+}
+
+// noteWait records a backpressure wait and logs at most once a minute,
+// with the running total, so a stalled database is always visible.
+func (s *Store) noteWait() {
+	total := s.backpressureWaits.Add(1)
+	now := time.Now().UnixNano()
+	last := s.lastWaitLog.Load()
+	if now-last < int64(time.Minute) || !s.lastWaitLog.CompareAndSwap(last, now) {
+		return
+	}
+	log.Printf("store: pending buffer full (%d rounds), probes waiting for the database (total waits %d); database unavailable or too slow", maxPendingRounds, total)
 }
 
 // flushLoop commits buffered rounds every flushInterval or immediately when
@@ -403,30 +432,24 @@ func (s *Store) flushLoop(stop <-chan struct{}) {
 }
 
 // Flush writes buffered rounds in one transaction. On error, batch is put back
-// at the front of pending (capped) so transient SQLite errors do not drop rounds.
+// at the front of pending so transient SQLite errors do not drop rounds.
 func (s *Store) Flush() error {
 	s.flushMu.Lock() // one flush at a time, whole: the loop, a full buffer and Close can meet
 	defer s.flushMu.Unlock()
 	s.wmu.Lock()
 	batch := s.pending
 	s.pending = nil
+	s.wcond.Broadcast() // space freed: wake backpressure waiters
 	s.wmu.Unlock()
 	if len(batch) == 0 {
 		return nil
 	}
 	requeue := func(err error) error {
+		// Nothing is dropped: the batch goes back whole, even past the cap;
+		// Append callers then wait on backpressure until a flush succeeds.
 		s.wmu.Lock()
-		merged := append(batch, s.pending...)
-		dropped := 0
-		if len(merged) > maxPendingRounds {
-			dropped = len(merged) - maxPendingRounds
-			merged = merged[dropped:]
-		}
-		s.pending = merged
+		s.pending = append(batch, s.pending...)
 		s.wmu.Unlock()
-		if dropped > 0 {
-			s.noteDropped(dropped)
-		}
 		return err
 	}
 	tx, err := s.db.Begin()

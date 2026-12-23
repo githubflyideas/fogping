@@ -3,13 +3,19 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.9.18 - 2026-12-24
+
+- **A stalled database now applies backpressure instead of dropping
+  rounds.** If 10000 rounds are buffered waiting to be written, probing
+  waits for the database to catch up; no round is discarded. The wait
+  is counted and logged. Shutdown wakes any waiters and flushes
+  everything before exiting.
+
 ## 1.9.17 - 2026-12-24
 
 - **Probes no longer wait on the database.** Rounds are written by a
   background flusher (every 500 ms, or immediately once 500 rounds are
   queued), so a slow disk or a busy database cannot stall probing.
-  Buffered rounds are capped in memory; if the cap is ever hit, the
-  oldest rounds are dropped and the drop is counted and logged.
 
 ## 1.9.16 - 2026-12-23
 
