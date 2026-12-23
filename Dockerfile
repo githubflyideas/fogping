@@ -11,7 +11,8 @@ FROM --platform=$BUILDPLATFORM tonistiigi/xx:${XX_VERSION} AS xx
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS build
 COPY --from=xx / /
-RUN apk add --no-cache clang lld
+# gcc and musl-dev are for the build host itself: Rust build scripts run there and link with cc.
+RUN apk add --no-cache clang lld gcc musl-dev
 ARG TARGETPLATFORM
 # the target's C runtime and headers (needed to compile sqlite3.c)
 RUN xx-apk add --no-cache musl-dev gcc
@@ -68,6 +69,10 @@ RUN cd plugins/traceroute \
  && install -m 0755 "target/$target/release/probe" /out/probes/traceroute/probe \
  && xx-verify --static /out/probes/traceroute/probe
 
+# The data directory is made here because the last stage must not RUN anything:
+# it holds target binaries, which the build host cannot execute without QEMU.
+RUN mkdir -p /out/data/data
+
 # busybox:musl, about 1MB: provides sh (entrypoint script) and wget (health check)
 FROM busybox:1.38-musl
 
@@ -85,7 +90,7 @@ COPY --from=build --chown=0:0 /out/probes /usr/local/share/fogping/probes
 COPY --chmod=0755 docker/entrypoint.sh /usr/local/bin/docker-entrypoint
 
 # fogping works from its working directory: the database is ./data/fogping.db, i.e. /data/data/fogping.db in the container
-RUN mkdir -p /data/data && chown -R 65532:65532 /data
+COPY --from=build --chown=65532:65532 /out/data /data
 WORKDIR /data
 
 ENV TZ=UTC
