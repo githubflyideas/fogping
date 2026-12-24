@@ -3,6 +3,13 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.9.22 - 2026-12-25
+
+- **The help text and the footer link point at githubflyideas/fogping.**
+  The `--help` guide link and the "fogping on GitHub" footer link still
+  pointed at route66traffic66-star/fogping, which no longer exists; both
+  now open githubflyideas/fogping.
+
 ## 1.9.21 - 2026-12-24
 
 - **Consecutive loss rounds no longer merge into one red wall.** Loss

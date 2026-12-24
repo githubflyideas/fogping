@@ -84,10 +84,10 @@ volume; it replaces the image's, under the same rules.
 
 ```bash
 sudo mkdir -p /opt/fogping && sudo chown "$USER": /opt/fogping && cd /opt/fogping
-wget https://github.com/githubflyideas/fogping/releases/download/v1.9.21/fogping-v1.9.21-linux-amd64.tar.gz
-wget https://github.com/githubflyideas/fogping/releases/download/v1.9.21/SHA256SUMS
-sha256sum --ignore-missing -c SHA256SUMS     # expect: fogping-v1.9.21-linux-amd64.tar.gz: OK
-tar --no-same-owner -xzf fogping-v1.9.21-linux-amd64.tar.gz
+wget https://github.com/githubflyideas/fogping/releases/download/v1.9.22/fogping-v1.9.22-linux-amd64.tar.gz
+wget https://github.com/githubflyideas/fogping/releases/download/v1.9.22/SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS     # expect: fogping-v1.9.22-linux-amd64.tar.gz: OK
+tar --no-same-owner -xzf fogping-v1.9.22-linux-amd64.tar.gz
 ./fogping --version
 ```
 

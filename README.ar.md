@@ -22,7 +22,7 @@
 **الخطوة 1 — نزّله وشغّله** (Linux x86-64، بأمر واحد):
 
 ```bash
-mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.9.21/fogping-v1.9.21-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
+mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.9.22/fogping-v1.9.22-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
 ```
 
 **الخطوة 2 — افتحه.** اذهب إلى <http://localhost:8518>. يوجد هدف تجريبي

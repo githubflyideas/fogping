@@ -23,7 +23,7 @@
 **Paso 1 — descárgala y arráncala** (Linux x86-64, un solo comando):
 
 ```bash
-mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.9.21/fogping-v1.9.21-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
+mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.9.22/fogping-v1.9.22-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
 ```
 
 **Paso 2 — ábrela.** Ve a <http://localhost:8518>. Ya hay un objetivo de
