@@ -134,7 +134,7 @@ FLAGS
   Before restarting a service, ./fogping --check (with the same flags) says
   whether it would start, and why not, without touching the running one.
 
-Full guide, systemd unit, reverse proxy: https://github.com/route66traffic66-star/fogping
+Full guide, systemd unit, reverse proxy: https://github.com/githubflyideas/fogping
 `
 
 func printHelp(w io.Writer) {
