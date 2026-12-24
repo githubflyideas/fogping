@@ -54,17 +54,6 @@ Timing runs **inside** the child with `EPOCHREALTIME`, so starting `bash` is not
 counted. The outer `timeout` stops a server that accepts the connection and never
 speaks.
 
-## Test it
-
-```sh
-./test.sh
-```
-
-15 checks against fake servers on localhost, including a healthy server, a wrong
-banner, a silent server (bounded wait), nothing listening, and **hostile hosts**
-(`$(touch …)`, backticks, `;`) with a check that the injected command never ran.
-Writing the attack as a test is how you know the defence works.
-
 ## Try changing it
 
 - Add an option for a second banner prefix to accept (`SSH-1.99-`). Which

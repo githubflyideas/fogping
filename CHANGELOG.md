@@ -3,6 +3,20 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.9.19 - 2026-12-24
+
+- **The console and the sign-in page speak 17 languages.** Português,
+  Deutsch, 한국어, Bahasa Indonesia, Tiếng Việt, हिन्दी, বাংলা, اردو
+  (right-to-left), Türkçe and ไทย join English, 中文, Español, العربية,
+  Français, Русский and 日本語. The Hindi, Bengali, Urdu, Thai and
+  Vietnamese texts have had a review pass; the rest have not yet been
+  reviewed by native speakers. The language menu lists all of them.
+- **Backpressure waiters wake only once a flush has committed.** Probes
+  waiting on a full buffer are no longer woken when a flush merely
+  starts, so a failed flush cannot let the buffer grow past its cap
+  before its batch goes back. Nothing is dropped, as before; shutdown
+  still wakes every waiter and flushes everything.
+
 ## 1.9.18 - 2026-12-24
 
 - **A stalled database now applies backpressure instead of dropping

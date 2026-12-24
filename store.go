@@ -358,8 +358,8 @@ func (s *Store) Append(name string, r Round) error {
 	waited := false
 	for len(s.pending) >= maxPendingRounds && !s.closing {
 		// Backpressure: the buffer is full because the database is stalled.
-		// Block the caller rather than drop a round; the flush loop drains
-		// pending and broadcasts, and Close broadcasts too. Waiting releases
+		// Block the caller rather than drop a round; a committed flush
+		// broadcasts, and Close broadcasts too. Waiting releases
 		// wmu, so the flusher can always make progress.
 		if !waited {
 			waited = true
@@ -373,7 +373,9 @@ func (s *Store) Append(name string, r Round) error {
 	n := len(s.pending)
 	if waited {
 		s.waiters--
-		s.wcond.Broadcast() // let Close see waiters drain
+		if s.waiters == 0 {
+			s.wcond.Broadcast() // let Close see waiters drain
+		}
 	}
 	s.wmu.Unlock()
 	if n >= flushBatchSize {
@@ -439,7 +441,11 @@ func (s *Store) Flush() error {
 	s.wmu.Lock()
 	batch := s.pending
 	s.pending = nil
-	s.wcond.Broadcast() // space freed: wake backpressure waiters
+	if len(batch) == 0 && s.waiters > 0 {
+		// Nothing to commit, yet waiters are blocked on a buffer that is
+		// now empty: wake them rather than leave them stuck.
+		s.wcond.Broadcast()
+	}
 	s.wmu.Unlock()
 	if len(batch) == 0 {
 		return nil
@@ -477,6 +483,15 @@ func (s *Store) Flush() error {
 	if err := tx.Commit(); err != nil {
 		return requeue(err)
 	}
+	// Space is freed only now that the batch is committed; waking waiters
+	// earlier would let them enqueue past the cap when a flush then fails
+	// and its batch goes back whole. If new rounds refilled pending to the
+	// cap meanwhile, waiters stay waiting for the next committed flush.
+	s.wmu.Lock()
+	if len(s.pending) < maxPendingRounds {
+		s.wcond.Broadcast()
+	}
+	s.wmu.Unlock()
 	return nil
 }
 
