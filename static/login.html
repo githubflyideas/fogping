@@ -65,7 +65,7 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-// The same seven languages as the console; the console's choice (fp_lang) wins,
+// The same languages as the console; the console's choice (fp_lang) wins,
 // then the browser's.
 const DICT = {
   en: { sub:'Sign in to fogping', user:'USERNAME', pass:'PASSWORD', go:'Sign in', wrong:'Wrong username or password',
@@ -82,6 +82,16 @@ const DICT = {
         wait:'Слишком много неудачных попыток, повторите через {0}', s:'{0} с', m:'{0} мин', caps:'Включён Caps Lock', net:'Не удаётся связаться с сервером' },
   ja: { sub:'fogping にサインイン', user:'ユーザー名', pass:'パスワード', go:'サインイン', wrong:'ユーザー名またはパスワードが違います',
         wait:'失敗が続いたため、{0}後にもう一度お試しください', s:'{0} 秒', m:'{0} 分', caps:'Caps Lock がオンです', net:'サーバーに接続できません' },
+  pt: { sub:'Entrar no fogping', user:'USUÁRIO', pass:'SENHA', go:'Entrar', wrong:'Usuário ou senha incorretos', wait:'Muitas tentativas falhas — tente novamente em {0}', s:'{0} s', m:'{0} min', caps:'Caps Lock está ativado', net:'Não é possível conectar ao servidor' },
+  de: { sub:'Bei fogping anmelden', user:'BENUTZERNAME', pass:'PASSWORT', go:'Anmelden', wrong:'Falscher Benutzername oder falsches Passwort', wait:'Zu viele fehlgeschlagene Versuche — erneut versuchen in {0}', s:'{0} s', m:'{0} Min.', caps:'Feststelltaste ist aktiv', net:'Server nicht erreichbar' },
+  ko: { sub:'fogping 로그인', user:'사용자 이름', pass:'비밀번호', go:'로그인', wrong:'사용자 이름 또는 비밀번호가 올바르지 않습니다', wait:'실패가 너무 많습니다 — {0} 후에 다시 시도하십시오', s:'{0}초', m:'{0}분', caps:'Caps Lock이 켜져 있습니다', net:'서버에 연결할 수 없습니다' },
+  id: { sub:'Masuk ke fogping', user:'NAMA PENGGUNA', pass:'KATA SANDI', go:'Masuk', wrong:'Nama pengguna atau kata sandi salah', wait:'Terlalu banyak percobaan gagal — coba lagi dalam {0}', s:'{0} dtk', m:'{0} mnt', caps:'Caps Lock aktif', net:'Tidak dapat terhubung ke server' },
+  vi: { sub:'Đăng nhập fogping', user:'TÊN NGƯỜI DÙNG', pass:'MẬT KHẨU', go:'Đăng nhập', wrong:'Tên người dùng hoặc mật khẩu không đúng', wait:'Quá nhiều lần thất bại — thử lại sau {0}', s:'{0} giây', m:'{0} phút', caps:'Caps Lock đang bật', net:'Không thể kết nối tới máy chủ' },
+  hi: { sub:'fogping में साइन इन करें', user:'उपयोगकर्ता नाम', pass:'पासवर्ड', go:'साइन इन', wrong:'उपयोगकर्ता नाम या पासवर्ड गलत है', wait:'बहुत अधिक विफल प्रयास — {0} में फिर से कोशिश करें', s:'{0} सेक', m:'{0} मिनट', caps:'Caps Lock चालू है', net:'सर्वर तक पहुँच नहीं हो पा रही' },
+  bn: { sub:'fogping-এ সাইন ইন করুন', user:'ব্যবহারকারীর নাম', pass:'পাসওয়ার্ড', go:'সাইন ইন', wrong:'ব্যবহারকারীর নাম বা পাসওয়ার্ড ভুল', wait:'অনেকবার ব্যর্থ চেষ্টা — {0} পর আবার চেষ্টা করুন', s:'{0} সে.', m:'{0} মি.', caps:'Caps Lock চালু আছে', net:'সার্ভারের সাথে সংযোগ করা যাচ্ছে না' },
+  ur: { sub:'fogping میں سائن ان کریں', user:'صارف نام', pass:'پاس ورڈ', go:'سائن ان', wrong:'صارف نام یا پاس ورڈ غلط ہے', wait:'بہت زیادہ ناکام کوششیں — {0} بعد دوبارہ کوشش کریں', s:'{0} سیکنڈ', m:'{0} منٹ', caps:'Caps Lock آن ہے', net:'سرور تک رسائی ممکن نہیں' },
+  tr: { sub:'fogping oturumu aç', user:'KULLANICI ADI', pass:'PAROLA', go:'Oturum aç', wrong:'Kullanıcı adı veya parola yanlış', wait:'Çok fazla başarısız deneme — {0} sonra tekrar deneyin', s:'{0} sn', m:'{0} dk', caps:'Caps Lock açık', net:'Sunucuya ulaşılamıyor' },
+  th: { sub:'เข้าสู่ระบบ fogping', user:'ชื่อผู้ใช้', pass:'รหัสผ่าน', go:'เข้าสู่ระบบ', wrong:'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง', wait:'พยายามผิดพลาดหลายครั้งเกินไป — ลองใหม่ใน {0}', s:'{0} วินาที', m:'{0} นาที', caps:'Caps Lock เปิดอยู่', net:'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้' },
 };
 let lang = null;
 try { lang = localStorage.getItem('fp_lang'); } catch (e) {}
@@ -91,7 +101,7 @@ if (!DICT[lang]) {
 }
 const T = (k, ...a) => (DICT[lang][k] ?? DICT.en[k]).replace(/\{(\d)\}/g, (_, i) => a[+i] ?? '');
 document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
-document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+document.documentElement.dir = (lang === 'ar' || lang === 'ur') ? 'rtl' : 'ltr';
 $('sub').textContent = T('sub'); $('lUser').textContent = T('user'); $('lPass').textContent = T('pass');
 $('go').textContent = T('go');
 document.title = T('go') + ' — fogping';
