@@ -2781,13 +2781,21 @@ function drawChart(svg, m, uid, forceMax, height) {
   // tier, so a round that lost everything stands at full height instead of
   // being diluted into its time bucket. The hourly tier has no rounds left,
   // so its bucket bars are capped at the same 3px and centred in the bucket.
+  // A long run of consecutive loss rounds must stay readable as separate
+  // rounds, not merge into one red wall: the bar narrows with the spacing
+  // between neighbouring bars, always leaving a gap (3px when rounds are
+  // far apart, down to 1px when they are dense).
   // Bursts get a diamond on the bar top.
   const evs = findEvents(m);
   const lossBars = m.lossRounds && m.lossRounds.length
     ? m.lossRounds.map(r => ({ cx: x(r.t), loss: r.loss, down: r.down, burst: r.burst }))
     : m.buckets.filter(b => b.loss > 0).map(b => ({ cx: (x(b.t0) + x(b.t1)) / 2, loss: b.loss, down: b.down, burst: b.burst }));
-  for (const b of lossBars) {
-    const bw = 3, x0 = Math.max(L, Math.min(R - bw, b.cx - bw / 2));
+  for (let i = 0; i < lossBars.length; i++) {
+    const b = lossBars[i];
+    const near = Math.min(i ? b.cx - lossBars[i - 1].cx : Infinity,
+      i + 1 < lossBars.length ? lossBars[i + 1].cx - b.cx : Infinity);
+    const bw = Math.max(1, Math.min(3, near - 1));
+    const x0 = Math.max(L, Math.min(R - bw, b.cx - bw / 2));
     const bh = Math.max(2, Math.min(100, b.loss) / 100 * (bot - top));
     s += `<rect class="loss-bar" x="${f(x0)}" y="${f(bot - bh)}" width="${f(bw)}" height="${f(bh)}" style="fill:var(--lossbar);opacity:${b.down ? .55 : .8}"><title>${esc(fmtPct(b.loss))}</title></rect>`;
     if (b.burst && !b.down) {

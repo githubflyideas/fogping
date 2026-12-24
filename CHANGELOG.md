@@ -3,6 +3,13 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.9.21 - 2026-12-24
+
+- **Consecutive loss rounds no longer merge into one red wall.** Loss
+  bars narrow with the spacing between neighbouring rounds (3px when
+  far apart, down to 1px when dense), always leaving a gap, so a long
+  full-loss stretch reads as separate rounds.
+
 ## 1.9.20 - 2026-12-24
 
 - **Loss bars are drawn per round, thin like vrf-ping.** One bar of at
