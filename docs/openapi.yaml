@@ -859,10 +859,10 @@ paths:
     delete:
       tags: [cluster]
       operationId: revokeNode
-      summary: Revoke a follower's token (leader, needs an admin). It keeps probing its last configuration.
+      summary: Revoke a follower's token (leader, needs an admin; it keeps probing its last configuration). On an already-revoked follower, delete its record row instead.
       responses:
         "200":
-          description: Revoked.
+          description: Revoked, or the revoked record deleted.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Ok" }

@@ -35,7 +35,7 @@ fogping 回答的是"这条链路质量怎么样、从什么时候开始变差"�
 **第 1 步 — 下载并启动**（Linux x86-64，一条命令）：
 
 ```bash
-mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.9.19/fogping-v1.9.19-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
+mkdir -p ~/fogping && cd ~/fogping && curl -L https://github.com/githubflyideas/fogping/releases/download/v1.9.20/fogping-v1.9.20-linux-amd64.tar.gz | tar --no-same-owner -xz && ./fogping
 ```
 
 **第 2 步 — 打开它。** 访问 <http://localhost:8518>。里面已经有一个演示目标

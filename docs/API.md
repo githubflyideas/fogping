@@ -92,7 +92,7 @@ The same API in machine-readable form: [openapi.yaml](openapi.yaml) (OpenAPI 3.1
 | POST | /api/cluster/join | join code | Leader: admit a follower. Body `{"code", "node_name"}`; returns the node's token once. `fogping --join` calls it. |
 | GET | /api/cluster/config | node token | Leader: the configuration a follower pulls — targets and the whole account table (`accounts`: `{"version", "next_id", "users"}` with password hashes) — with an `ETag` covering both (`304` when unchanged). |
 | POST | /api/cluster/report | node token | Leader: accept a follower report — complete active-target snapshot (heartbeat, deletion propagation) plus up to 200 rounds. Needs `Content-Type: application/json`; a body over 2 MiB is a `413`. Validated; future/ancient/unknown rounds drop individually. |
-| DELETE | /api/cluster/nodes/{id} | admin session | Leader: revoke a follower. It keeps probing its last configuration. |
+| DELETE | /api/cluster/nodes/{id} | admin session | Leader: revoke a follower (it keeps probing its last configuration). On an already-revoked follower, delete its record row instead. |
 | GET | /api/registration | session | Registration state and the cluster node limit. See [REGISTRATION.md](REGISTRATION.md). |
 | PUT | /api/registration | admin session | Install a registration key. Body `{"key": "FPK1.…"}`. |
 | DELETE | /api/registration | admin session | Remove the installed key. Nodes already in a cluster keep running. |

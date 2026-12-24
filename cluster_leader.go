@@ -229,6 +229,21 @@ func (s *Store) clusterNodes() ([]clusterNode, error) {
 	return out, rows.Err()
 }
 
+// deleteRevokedNode removes the tombstone row of an already-revoked node.
+// It deletes only revoked rows: a live node is untouched (revoke it first),
+// so this can never cut off a node that is still in service. The node's
+// rounds and targets already went at revoke time; only the record goes.
+func (s *Store) deleteRevokedNode(id int64) error {
+	res, err := s.db.Exec(`DELETE FROM cluster_nodes WHERE id = ? AND revoked = 1`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errNotFound
+	}
+	return nil
+}
+
 func (s *Store) revokeNode(id int64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -484,13 +499,24 @@ func (a *webApp) createJoinCode(w http.ResponseWriter, r *http.Request, _ int64)
 	writeJSON(w, map[string]any{"code": code, "expires_at": exp.Unix(), "uses": uses})
 }
 
+// revokeClusterNode is DELETE /api/cluster/nodes/{id}: on a live node it
+// revokes the token; on an already-revoked node it deletes the tombstone
+// record, so revoked rows do not pile up in the list forever.
 func (a *webApp) revokeClusterNode(w http.ResponseWriter, r *http.Request, id int64) {
 	if _, ok := a.leaderOnly(w); !ok {
 		return
 	}
 	switch err := a.store.revokeNode(id); {
 	case errors.Is(err, errNotFound):
-		jsonErr(w, http.StatusNotFound, "no such node, or already revoked")
+		switch err := a.store.deleteRevokedNode(id); {
+		case errors.Is(err, errNotFound):
+			jsonErr(w, http.StatusNotFound, "no such node")
+		case err != nil:
+			internalErr(w, err)
+		default:
+			log.Printf("cluster: revoked node %d record deleted", id)
+			writeJSON(w, map[string]bool{"ok": true})
+		}
 	case err != nil:
 		internalErr(w, err)
 	default:

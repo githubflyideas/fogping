@@ -807,7 +807,7 @@ const DICT = {
     clHintLeader: '未注册时，集群上限为 {0} 个节点（含主节点）。第 {1} 个节点的加入请求将被拒绝，已加入的节点不受影响。',
     clHintFollower: '同步目标仅可在本机暂停，不可修改；账号由主节点同步，在此只读，请到主节点管理。退出集群：fogping --leave=keep（转为本机目标）或 --leave=stop（停止探测）；账号副本保留并转为本机账号。',
     colNode: '节点', colVersion: '版本', colSeen: '最近联系', colConfig: '配置', upToDate: '最新', behind: '落后 · 版本 {0}',
-    revoked: '已吊销', revoke: '吊销', confirmRevoke: '吊销节点「{0}」？\n其令牌立即失效；该节点将继续按最后获取的配置探测。',
+    revoked: '已吊销', revoke: '吊销', confirmRevoke: '吊销节点「{0}」？\n其令牌立即失效；该节点将继续按最后获取的配置探测。', confirmDeleteNode: '删除已吊销节点「{0}」的记录？\n只是删掉这一行记录，该节点不会因此恢复。',
     clash_local: '本机存在同名目标', clash_synced: '与另一同步目标重名', clash_stopped: '与本机已暂停的目标重名', clash_deleted: '与本机已删除的目标重名',
     waiting: '等待首次同步', justNow: '刚刚',
     codeTTL: '有效期', codeUses: '可加入次数', codeMake: '生成加入码',
@@ -878,7 +878,7 @@ const DICT = {
     clHintLeader: '登録なしのクラスターは {0} ノード（リーダーを含む）までです。{1} 台目の参加は断られ、参加済みのノードには影響しません。',
     clHintFollower: '同期されたターゲットはこのホストで止められますが、変更はできません。アカウントはリーダーから同期され、ここでは読み取り専用です。管理はリーダーで行ってください。離脱：fogping --leave=keep（このホストのターゲットにする）か --leave=stop（計測を止める）。アカウントの複製は残り、このホストのアカウントになります。',
     colNode: 'ノード', colVersion: 'バージョン', colSeen: '最終接続', colConfig: '設定', upToDate: '最新', behind: '遅れ · リビジョン {0}',
-    revoked: '失効', revoke: '失効させる', confirmRevoke: 'ノード「{0}」を失効させますか？\nトークンはすぐ無効になり、ノードは最後に受け取った設定で計測を続けます。',
+    revoked: '失効', revoke: '失効させる', confirmRevoke: 'ノード「{0}」を失効させますか？\nトークンはすぐ無効になり、ノードは最後に受け取った設定で計測を続けます。', confirmDeleteNode: '失効済みノード「{0}」の記録を削除しますか？\n記録の行が消えるだけで、ノードは復活しません。',
     clash_local: 'このホストに同じ名前のターゲットがあります', clash_synced: '同期された別のターゲットがこの名前を使っています', clash_stopped: 'この名前はこのホストで止めたターゲットのものです', clash_deleted: 'この名前はこのホストで削除したターゲットのものです',
     waiting: '初回の同期待ち', justNow: 'たった今',
     codeTTL: '有効期間', codeUses: '参加回数', codeMake: '参加コードを作る',
@@ -949,7 +949,7 @@ const DICT = {
     clHintLeader: 'Unregistered clusters are limited to {0} nodes, the leader included. A join as node {1} is refused; nodes already joined are unaffected.',
     clHintFollower: 'Synced targets can be paused here but not changed; accounts sync from the leader and are read-only here — manage them on the leader. To leave: fogping --leave=keep (they become local targets) or --leave=stop (they stop being probed); the account replica stays and becomes this host’s own accounts.',
     colNode: 'Node', colVersion: 'Version', colSeen: 'Last seen', colConfig: 'Configuration', upToDate: 'up to date', behind: 'behind · revision {0}',
-    revoked: 'revoked', revoke: 'Revoke', confirmRevoke: 'Revoke node "{0}"?\nIts token is invalidated immediately; it continues probing with the last configuration it received.',
+    revoked: 'revoked', revoke: 'Revoke', confirmRevoke: 'Revoke node "{0}"?\nIts token is invalidated immediately; it continues probing with the last configuration it received.', confirmDeleteNode: 'Delete the record of revoked node "{0}"?\nOnly the record row goes; the node does not come back.',
     clash_local: 'a local target here has this name', clash_synced: 'another synced target here has this name', clash_stopped: 'the name belongs to a target paused here', clash_deleted: 'the name belongs to a deleted target here',
     waiting: 'waiting for its first sync', justNow: 'just now',
     codeTTL: 'Valid for', codeUses: 'Joins', codeMake: 'Make a join code',
@@ -1020,7 +1020,7 @@ const DICT = {
     clHintLeader: 'Los clústeres sin registrar están limitados a {0} nodos, líder incluido. Una unión como nodo {1} se rechaza; los nodos ya unidos no se ven afectados.',
     clHintFollower: 'Los objetivos sincronizados se pueden pausar aquí, pero no cambiar; las cuentas se sincronizan desde el líder y aquí son de solo lectura: gestiónalas en el líder. Para salir: fogping --leave=keep (se vuelven locales) o --leave=stop (dejan de sondearse); la copia de cuentas se queda y pasa a ser propia de este equipo.',
     colNode: 'Nodo', colVersion: 'Versión', colSeen: 'Visto por última vez', colConfig: 'Configuración', upToDate: 'al día', behind: 'atrasado · revisión {0}',
-    revoked: 'revocado', revoke: 'Revocar', confirmRevoke: '¿Revocar el nodo "{0}"?\nSu token se invalida de inmediato; seguirá sondeando con la última configuración recibida.',
+    revoked: 'revocado', revoke: 'Revocar', confirmRevoke: '¿Revocar el nodo "{0}"?\nSu token se invalida de inmediato; seguirá sondeando con la última configuración recibida.', confirmDeleteNode: '¿Eliminar el registro del nodo revocado «{0}»?\nSolo desaparece la fila del registro; el nodo no vuelve.',
     clash_local: 'un objetivo local aquí tiene este nombre', clash_synced: 'otro objetivo sincronizado aquí tiene este nombre', clash_stopped: 'el nombre pertenece a un objetivo pausado aquí', clash_deleted: 'el nombre pertenece a un objetivo eliminado aquí',
     waiting: 'esperando su primera sincronización', justNow: 'ahora mismo',
     codeTTL: 'Válido durante', codeUses: 'Uniones', codeMake: 'Crear un código de unión',
@@ -1091,7 +1091,7 @@ const DICT = {
     clHintLeader: 'المجموعات غير المسجّلة محدودة بـ {0} عقدة شاملًا القائد. الانضمام كعقدة {1} يُرفض؛ والعقد المنضمّة أصلًا لا تتأثر.',
     clHintFollower: 'الأهداف المتزامَنة يمكن إيقافها هنا مؤقتًا لا تغييرها؛ والحسابات تُزامَن من القائد وهي هنا للقراءة فقط: أدرها على القائد. للمغادرة: fogping --leave=keep (تصبح أهدافًا محلية) أو --leave=stop (يتوقف قياسها)؛ وتبقى نسخة الحسابات وتصبح حسابات هذا المضيف نفسه.',
     colNode: 'العقدة', colVersion: 'الإصدار', colSeen: 'آخر ظهور', colConfig: 'الإعدادات', upToDate: 'محدَّث', behind: 'متأخر · المراجعة {0}',
-    revoked: 'ملغى', revoke: 'إلغاء', confirmRevoke: 'إلغاء العقدة "{0}"؟\nيُبطَل رمزها فورًا؛ وتواصل القياس بآخر إعدادات تلقّتها.',
+    revoked: 'ملغى', revoke: 'إلغاء', confirmRevoke: 'إلغاء العقدة "{0}"؟\nيُبطَل رمزها فورًا؛ وتواصل القياس بآخر إعدادات تلقّتها.', confirmDeleteNode: 'حذف سجل العقدة الملغاة "{0}"?\nيختفي صف السجل فقط؛ لا تعود العقدة.',
     clash_local: 'هدف محلي هنا يحمل هذا الاسم', clash_synced: 'هدف متزامَن آخر هنا يحمل هذا الاسم', clash_stopped: 'الاسم يخصّ هدفًا موقوفًا هنا', clash_deleted: 'الاسم يخصّ هدفًا محذوفًا هنا',
     waiting: 'بانتظار أول مزامنة', justNow: 'الآن',
     codeTTL: 'صالح لمدة', codeUses: 'الانضمامات', codeMake: 'إنشاء رمز انضمام',
@@ -1162,7 +1162,7 @@ const DICT = {
     clHintLeader: 'Les grappes non enregistrées sont limitées à {0} nœuds, leader inclus. Une arrivée comme nœud {1} est refusée ; les nœuds déjà présents ne sont pas touchés.',
     clHintFollower: 'Les cibles synchronisées peuvent être mises en pause ici, pas modifiées ; les comptes se synchronisent depuis le leader et sont en lecture seule ici — gérez-les sur le leader. Pour partir : fogping --leave=keep (elles deviennent locales) ou --leave=stop (leur mesure s’arrête) ; la copie des comptes reste et devient celle de cet hôte.',
     colNode: 'Nœud', colVersion: 'Version', colSeen: 'Vu pour la dernière fois', colConfig: 'Configuration', upToDate: 'à jour', behind: 'en retard · révision {0}',
-    revoked: 'révoqué', revoke: 'Révoquer', confirmRevoke: 'Révoquer le nœud « {0} » ?\nSon jeton est invalidé aussitôt ; il continue de mesurer avec la dernière configuration reçue.',
+    revoked: 'révoqué', revoke: 'Révoquer', confirmRevoke: 'Révoquer le nœud « {0} » ?\nSon jeton est invalidé aussitôt ; il continue de mesurer avec la dernière configuration reçue.', confirmDeleteNode: 'Supprimer l’enregistrement du nœud révoqué « {0} » ?\nSeule la ligne disparaît ; le nœud ne revient pas.',
     clash_local: 'une cible locale porte ce nom ici', clash_synced: 'une autre cible synchronisée porte ce nom ici', clash_stopped: 'le nom appartient à une cible en pause ici', clash_deleted: 'le nom appartient à une cible supprimée ici',
     waiting: 'en attente de sa première synchro', justNow: 'à l’instant',
     codeTTL: 'Valable', codeUses: 'Arrivées', codeMake: 'Créer un code d’accès',
@@ -1233,7 +1233,7 @@ const DICT = {
     clHintLeader: 'Без регистрации кластер ограничен {0} узлами, включая ведущего. Присоединение узлом {1} будет отклонено; уже присоединившиеся не затронуты.',
     clHintFollower: 'Синхронизированные цели здесь можно приостановить, но не изменить; аккаунты синхронизируются с ведущего и здесь только для чтения — управляйте ими на ведущем. Чтобы выйти: fogping --leave=keep (станут локальными) или --leave=stop (проверка прекратится); копия аккаунтов останется и станет собственной для этого хоста.',
     colNode: 'Узел', colVersion: 'Версия', colSeen: 'Видели', colConfig: 'Конфигурация', upToDate: 'актуальна', behind: 'отстаёт · ревизия {0}',
-    revoked: 'отозван', revoke: 'Отозвать', confirmRevoke: 'Отозвать узел «{0}»?\nЕго токен сразу станет недействителен; он продолжит проверку с посл. полученной конфигурацией.',
+    revoked: 'отозван', revoke: 'Отозвать', confirmRevoke: 'Отозвать узел «{0}»?\nЕго токен сразу станет недействителен; он продолжит проверку с посл. полученной конфигурацией.', confirmDeleteNode: 'Удалить запись отозванного узла «{0}»?\nИсчезнет только строка записи; узел не вернётся.',
     clash_local: 'здесь есть локальная цель с этим именем', clash_synced: 'здесь есть другая синхронизированная цель с этим именем', clash_stopped: 'имя принадлежит цели на паузе здесь', clash_deleted: 'имя принадлежит удалённой цели здесь',
     waiting: 'ждёт первой синхронизации', justNow: 'только что',
     codeTTL: 'Действует', codeUses: 'Присоединений', codeMake: 'Создать код присоединения',
@@ -1341,7 +1341,7 @@ const DICT = {
     clHintFollower: 'Os destinos sincronizados podem ser pausados aqui, mas não alterados; as contas são sincronizadas do líder e são somente leitura aqui — gerencie-as no líder. Para sair: fogping --leave=keep (eles se tornam destinos locais) ou --leave=stop (deixam de ser sondados); a réplica das contas permanece e passa a ser as contas próprias deste host.',
     colNode: 'Nó', colVersion: 'Versão', colSeen: 'Visto por último', colConfig: 'Configuração', upToDate: 'atualizado',
     behind: 'desatualizado · revisão {0}', revoked: 'revogado', revoke: 'Revogar',
-    confirmRevoke: 'Revogar o nó "{0}"?\nO token é invalidado imediatamente; o nó continua sondando com a última configuração recebida.',
+    confirmRevoke: 'Revogar o nó "{0}"?\nO token é invalidado imediatamente; o nó continua sondando com a última configuração recebida.', confirmDeleteNode: 'Excluir o registro do nó revogado "{0}"?\nSó a linha do registro some; o nó não volta.',
     clash_local: 'há um destino local aqui com este nome', clash_synced: 'há outro destino sincronizado aqui com este nome',
     clash_stopped: 'o nome pertence a um destino pausado aqui', clash_deleted: 'o nome pertence a um destino excluído aqui',
     waiting: 'aguardando a primeira sincronização', justNow: 'agora mesmo', codeTTL: 'Válido por', codeUses: 'Ingressos',
@@ -1475,7 +1475,7 @@ const DICT = {
     clHintFollower: 'Synchronisierte Ziele können hier angehalten, aber nicht geändert werden; Konten werden vom Leader synchronisiert und sind hier nur lesbar — verwalten Sie sie auf dem Leader. Zum Verlassen: fogping --leave=keep (sie werden zu lokalen Zielen) oder --leave=stop (sie werden nicht mehr geprüft); die Kontenkopie bleibt und wird zu den eigenen Konten dieses Hosts.',
     colNode: 'Knoten', colVersion: 'Version', colSeen: 'Zuletzt gesehen', colConfig: 'Konfiguration', upToDate: 'aktuell',
     behind: 'veraltet · Revision {0}', revoked: 'gesperrt', revoke: 'Sperren',
-    confirmRevoke: 'Knoten „{0}“ sperren?\nDessen Token wird sofort ungültig; er prüft mit der zuletzt erhaltenen Konfiguration weiter.',
+    confirmRevoke: 'Knoten „{0}“ sperren?\nDessen Token wird sofort ungültig; er prüft mit der zuletzt erhaltenen Konfiguration weiter.', confirmDeleteNode: 'Den Eintrag des gesperrten Knotens „{0}“ löschen?\nNur die Eintragszeile verschwindet; der Knoten kommt nicht zurück.',
     clash_local: 'hier existiert bereits ein lokales Ziel mit diesem Namen',
     clash_synced: 'hier existiert bereits ein anderes synchronisiertes Ziel mit diesem Namen',
     clash_stopped: 'der Name gehört zu einem hier angehaltenen Ziel', clash_deleted: 'der Name gehört zu einem hier gelöschten Ziel',
@@ -1578,7 +1578,7 @@ const DICT = {
     clHintLeader: '등록되지 않은 클러스터는 리더를 포함하여 노드 {0}개로 제한됩니다. 노드 {1}로 참여하는 요청은 거부됩니다. 이미 참여한 노드에는 영향이 없습니다.',
     clHintFollower: '동기화된 대상은 여기서 일시 중지할 수 있지만 변경할 수는 없습니다. 계정은 리더에서 동기화되며 여기서는 읽기 전용입니다. 리더에서 관리하십시오. 탈퇴하려면 fogping --leave=keep(로컬 대상으로 전환) 또는 --leave=stop(측정 중지)을 사용하십시오. 계정 복제본은 남아 이 호스트의 계정이 됩니다.',
     colNode: '노드', colVersion: '버전', colSeen: '마지막 확인', colConfig: '설정', upToDate: '최신', behind: '뒤처짐 · 리비전 {0}', revoked: '취소됨', revoke: '권한 취소',
-    confirmRevoke: '노드 "{0}"의 권한을 취소하시겠습니까?\n해당 토큰은 즉시 무효화되며, 노드는 마지막으로 받은 설정으로 계속 측정합니다.', clash_local: '이 호스트에 같은 이름의 로컬 대상이 있습니다',
+    confirmRevoke: '노드 "{0}"의 권한을 취소하시겠습니까?\n해당 토큰은 즉시 무효화되며, 노드는 마지막으로 받은 설정으로 계속 측정합니다.', confirmDeleteNode: '취소된 노드 "{0}"의 기록을 삭제할까요?\n기록 행만 사라지며 노드는 돌아오지 않습니다.', clash_local: '이 호스트에 같은 이름의 로컬 대상이 있습니다',
     clash_synced: '이 호스트에 같은 이름의 다른 동기화 대상이 있습니다', clash_stopped: '이 이름은 이 호스트에서 일시 중지된 대상의 것입니다', clash_deleted: '이 이름은 이 호스트에서 삭제된 대상의 것입니다',
     waiting: '첫 동기화를 기다리는 중', justNow: '방금', codeTTL: '유효 기간', codeUses: '참여 횟수', codeMake: '참여 코드 만들기',
     codeOnce: '참여 코드는 이 화면에서 한 번만 표시됩니다. {0}까지 유효하며 {1}회 참여할 수 있습니다. 참여할 호스트에서 다음을 실행하십시오:', themeDusk: '황혼', themeAqua: '아쿠아', chartBgTitle: '차트 배경',
@@ -1697,7 +1697,7 @@ const DICT = {
     clHintFollower: 'Target yang disinkronkan dapat dijeda di sini tetapi tidak dapat diubah; akun disinkronkan dari leader dan hanya dapat dibaca di sini — kelola di leader. Untuk keluar: fogping --leave=keep (target menjadi target lokal) atau --leave=stop (target berhenti dipantau); salinan akun tetap ada dan menjadi akun milik host ini.',
     colNode: 'Node', colVersion: 'Versi', colSeen: 'Terakhir terlihat', colConfig: 'Konfigurasi', upToDate: 'mutakhir',
     behind: 'tertinggal · revisi {0}', revoked: 'dicabut', revoke: 'Cabut',
-    confirmRevoke: 'Cabut node "{0}"?\nTokennya langsung tidak berlaku; node tetap memantau dengan konfigurasi terakhir yang diterima.',
+    confirmRevoke: 'Cabut node "{0}"?\nTokennya langsung tidak berlaku; node tetap memantau dengan konfigurasi terakhir yang diterima.', confirmDeleteNode: 'Hapus catatan node yang dicabut "{0}"?\nHanya baris catatan yang hilang; node tidak kembali.',
     clash_local: 'ada target lokal di sini dengan nama ini', clash_synced: 'ada target tersinkron lain di sini dengan nama ini',
     clash_stopped: 'nama ini milik target yang dijeda di sini', clash_deleted: 'nama ini milik target yang dihapus di sini',
     waiting: 'menunggu sinkronisasi pertama', justNow: 'baru saja', codeTTL: 'Berlaku selama', codeUses: 'Bergabung', codeMake: 'Buat kode bergabung',
@@ -1826,7 +1826,7 @@ const DICT = {
     clHintFollower: 'Các mục tiêu đồng bộ có thể tạm dừng tại đây nhưng không thể sửa; tài khoản được đồng bộ từ leader và chỉ đọc tại đây — hãy quản lý trên leader. Để rời cụm: fogping --leave=keep (các mục tiêu thành mục tiêu cục bộ) hoặc --leave=stop (các mục tiêu ngừng được đo); bản sao tài khoản vẫn còn và trở thành tài khoản riêng của máy này.',
     colNode: 'Nút', colVersion: 'Phiên bản', colSeen: 'Hoạt động gần nhất', colConfig: 'Cấu hình', upToDate: 'đã cập nhật',
     behind: 'chưa cập nhật · bản sửa đổi {0}', revoked: 'đã thu hồi', revoke: 'Thu hồi',
-    confirmRevoke: 'Thu hồi nút "{0}"?\nToken của nút bị vô hiệu hóa ngay; nút tiếp tục đo bằng cấu hình gần nhất đã nhận.',
+    confirmRevoke: 'Thu hồi nút "{0}"?\nToken của nút bị vô hiệu hóa ngay; nút tiếp tục đo bằng cấu hình gần nhất đã nhận.', confirmDeleteNode: 'Xóa bản ghi của node đã thu hồi "{0}"?\nChỉ hàng bản ghi biến mất; node không quay lại.',
     clash_local: 'có mục tiêu cục bộ cùng tên tại đây', clash_synced: 'có mục tiêu đồng bộ khác cùng tên tại đây',
     clash_stopped: 'tên này thuộc về một mục tiêu đang tạm dừng tại đây', clash_deleted: 'tên này thuộc về một mục tiêu đã xóa tại đây',
     waiting: 'đang chờ đồng bộ lần đầu', justNow: 'vừa xong', codeTTL: 'Hiệu lực trong', codeUses: 'Lượt tham gia', codeMake: 'Tạo mã tham gia',
@@ -1950,7 +1950,7 @@ const DICT = {
     clHintFollower: 'सिंक किए गए लक्ष्य यहाँ रोके जा सकते हैं, पर बदले नहीं जा सकते; खाते लीडर से सिंक होते हैं और यहाँ केवल पढ़ने योग्य हैं — उन्हें लीडर पर प्रबंधित करें। छोड़ने के लिए: fogping --leave=keep (वे स्थानीय लक्ष्य बन जाते हैं) या --leave=stop (उनकी जाँच रुक जाती है); खातों की प्रति बनी रहती है; वही खाते अब इस होस्ट के अपने खाते हो जाते हैं।',
     colNode: 'नोड', colVersion: 'संस्करण', colSeen: 'अंतिम बार देखा गया', colConfig: 'कॉन्फ़िगरेशन', upToDate: 'अद्यतन', behind: 'पीछे · संशोधन {0}',
     revoked: 'निरस्त', revoke: 'निरस्त करें',
-    confirmRevoke: 'नोड "{0}" निरस्त करें?\nउसका टोकन तुरंत अमान्य हो जाता है; वह अंतिम प्राप्त कॉन्फ़िगरेशन के साथ जाँच जारी रखता है।',
+    confirmRevoke: 'नोड "{0}" निरस्त करें?\nउसका टोकन तुरंत अमान्य हो जाता है; वह अंतिम प्राप्त कॉन्फ़िगरेशन के साथ जाँच जारी रखता है।', confirmDeleteNode: 'निरस्त नोड "{0}" का रिकॉर्ड हटाएँ?\nसिर्फ़ रिकॉर्ड की पंक्ति जाएगी; नोड वापस नहीं आएगा।',
     clash_local: 'यहाँ इस नाम का स्थानीय लक्ष्य मौजूद है', clash_synced: 'यहाँ इस नाम का एक और सिंक किया गया लक्ष्य मौजूद है',
     clash_stopped: 'यह नाम यहाँ रोके गए लक्ष्य का है', clash_deleted: 'यह नाम यहाँ हटाए गए लक्ष्य का है', waiting: 'पहले सिंक की प्रतीक्षा',
     justNow: 'अभी-अभी', codeTTL: 'मान्य अवधि', codeUses: 'जुड़ने की संख्या', codeMake: 'जुड़ने का कोड बनाएँ',
@@ -2077,7 +2077,7 @@ const DICT = {
     clHintFollower: 'সিঙ্ক করা লক্ষ্যগুলো এখানে বিরতি দেওয়া যায়, কিন্তু পরিবর্তন করা যায় না; অ্যাকাউন্ট লিডার থেকে সিঙ্ক হয় এবং এখানে শুধু-পড়া — লিডারে পরিচালনা করুন। ছাড়তে: fogping --leave=keep (সেগুলো স্থানীয় লক্ষ্য হয়) বা --leave=stop (সেগুলোর পর্যবেক্ষণ বন্ধ হয়); অ্যাকাউন্টের অনুলিপি থেকে যায় এবং এই হোস্টের নিজস্ব অ্যাকাউন্ট হয়ে যায়।',
     colNode: 'নোড', colVersion: 'সংস্করণ', colSeen: 'সর্বশেষ দেখা', colConfig: 'কনফিগারেশন', upToDate: 'হালনাগাদ', behind: 'পিছিয়ে · রিভিশন {0}',
     revoked: 'প্রত্যাহৃত', revoke: 'প্রত্যাহার',
-    confirmRevoke: 'নোড "{0}" প্রত্যাহার করবেন?\nএর টোকেন সঙ্গে সঙ্গে অকার্যকর হবে; নোডটি সর্বশেষ পাওয়া কনফিগারেশন নিয়ে পর্যবেক্ষণ চালিয়ে যাবে।',
+    confirmRevoke: 'নোড "{0}" প্রত্যাহার করবেন?\nএর টোকেন সঙ্গে সঙ্গে অকার্যকর হবে; নোডটি সর্বশেষ পাওয়া কনফিগারেশন নিয়ে পর্যবেক্ষণ চালিয়ে যাবে।', confirmDeleteNode: 'প্রত্যাহৃত নোড "{0}" এর রেকর্ড মুছবেন?\nশুধু রেকর্ডের সারি যাবে; নোড ফিরবে না।',
     clash_local: 'এখানে এই নামে একটি স্থানীয় লক্ষ্য আছে', clash_synced: 'এখানে এই নামে আরেকটি সিঙ্ক করা লক্ষ্য আছে',
     clash_stopped: 'এই নামটি এখানে বিরতিপ্রাপ্ত একটি লক্ষ্যের', clash_deleted: 'এই নামটি এখানে মুছে ফেলা একটি লক্ষ্যের',
     waiting: 'প্রথম সিঙ্কের অপেক্ষায়', justNow: 'এইমাত্র', codeTTL: 'কার্যকর থাকবে', codeUses: 'যোগদান', codeMake: 'যোগদানের কোড তৈরি করুন',
@@ -2200,7 +2200,7 @@ const DICT = {
     clHintFollower: 'ہم آہنگ شدہ اہداف یہاں روکے جا سکتے ہیں، مگر تبدیل نہیں کیے جا سکتے؛ اکاؤنٹس لیڈر سے ہم آہنگ ہوتے ہیں اور یہاں صرف پڑھنے کے لیے ہیں — انہیں لیڈر پر منظم کریں۔ چھوڑنے کے لیے: fogping --leave=keep (وہ مقامی اہداف بن جاتے ہیں) یا --leave=stop (ان کی جانچ رک جاتی ہے)؛ اکاؤنٹس کی نقل برقرار رہتی ہے اور اس ہوسٹ کے اپنے اکاؤنٹس بن جاتی ہے۔',
     colNode: 'نوڈ', colVersion: 'ورژن', colSeen: 'آخری بار دیکھا گیا', colConfig: 'کنفیگریشن', upToDate: 'اپ ٹو ڈیٹ', behind: 'پیچھے · ریویژن {0}',
     revoked: 'منسوخ شدہ', revoke: 'منسوخ کریں',
-    confirmRevoke: 'نوڈ "{0}" منسوخ کریں؟\nاس کا ٹوکن فوراً غیر مؤثر ہو جائے گا؛ نوڈ آخری موصول شدہ کنفیگریشن کے ساتھ جانچ جاری رکھے گا۔',
+    confirmRevoke: 'نوڈ "{0}" منسوخ کریں؟\nاس کا ٹوکن فوراً غیر مؤثر ہو جائے گا؛ نوڈ آخری موصول شدہ کنفیگریشن کے ساتھ جانچ جاری رکھے گا۔', confirmDeleteNode: 'منسوخ شدہ نوڈ "{0}" کا ریکارڈ حذف کریں؟\nصرف ریکارڈ کی قطار جائے گی؛ نوڈ واپس نہیں آئے گا۔',
     clash_local: 'یہاں اس نام کا مقامی ہدف موجود ہے', clash_synced: 'یہاں اس نام کا ایک اور ہم آہنگ شدہ ہدف موجود ہے',
     clash_stopped: 'یہ نام یہاں روکے گئے ہدف کا ہے', clash_deleted: 'یہ نام یہاں حذف شدہ ہدف کا ہے', waiting: 'پہلی ہم آہنگی کا انتظار',
     justNow: 'ابھی ابھی', codeTTL: 'مؤثر رہے گا', codeUses: 'شمولیتوں کی تعداد', codeMake: 'شامل ہونے کا کوڈ بنائیں',
@@ -2326,7 +2326,7 @@ const DICT = {
     clHintFollower: 'Eşitlenen hedefler burada duraklatılabilir ama değiştirilemez; hesaplar liderden eşitlenir ve burada salt okunurdur — liderde yönetin. Ayrılmak için: fogping --leave=keep (yerel hedef olurlar) veya --leave=stop (yoklanmazlar); hesap kopyası kalır ve bu ana makinenin kendi hesapları olur.',
     colNode: 'Düğüm', colVersion: 'Sürüm', colSeen: 'Son görülme', colConfig: 'Yapılandırma', upToDate: 'güncel', behind: 'geride · revizyon {0}',
     revoked: 'iptal edildi', revoke: 'İptal et',
-    confirmRevoke: '"{0}" düğümü iptal edilsin mi?\nJetonu hemen geçersiz hale gelir; düğüm aldığı son yapılandırmayla yoklamaya devam eder.',
+    confirmRevoke: '"{0}" düğümü iptal edilsin mi?\nJetonu hemen geçersiz hale gelir; düğüm aldığı son yapılandırmayla yoklamaya devam eder.', confirmDeleteNode: 'İptal edilen "{0}" düğümünün kaydını sil?\nYalnızca kayıt satırı gider; düğüm geri gelmez.',
     clash_local: 'burada bu adla yerel bir hedef var', clash_synced: 'burada bu adla eşitlenmiş başka bir hedef var',
     clash_stopped: 'bu ad burada duraklatılmış bir hedefe ait', clash_deleted: 'bu ad burada silinmiş bir hedefe ait',
     waiting: 'ilk eşitleme bekleniyor', justNow: 'az önce', codeTTL: 'Geçerlilik süresi', codeUses: 'Katılım', codeMake: 'Katılma kodu oluştur',
@@ -2451,7 +2451,7 @@ const DICT = {
     clHintFollower: 'เป้าหมายที่ซิงก์สามารถหยุดชั่วคราวที่นี่ได้ แต่แก้ไขไม่ได้ บัญชีซิงก์มาจาก leader และเป็นแบบอ่านอย่างเดียวที่นี่ ให้จัดการบน leader หากต้องการออก: fogping --leave=keep (จะกลายเป็นเป้าหมายในเครื่อง) หรือ --leave=stop (จะไม่ถูกตรวจสอบอีก) สำเนาบัญชีจะยังคงอยู่และกลายเป็นบัญชีของโฮสต์นี้เอง',
     colNode: 'โหนด', colVersion: 'เวอร์ชัน', colSeen: 'พบล่าสุด', colConfig: 'การตั้งค่า', upToDate: 'เป็นปัจจุบัน', behind: 'ตามหลัง · รุ่นแก้ไข {0}',
     revoked: 'เพิกถอนแล้ว', revoke: 'เพิกถอน',
-    confirmRevoke: 'เพิกถอนโหนด "{0}" หรือไม่?\nโทเค็นจะใช้ไม่ได้ทันที โหนดจะยังคงตรวจสอบด้วยการตั้งค่าล่าสุดที่ได้รับ',
+    confirmRevoke: 'เพิกถอนโหนด "{0}" หรือไม่?\nโทเค็นจะใช้ไม่ได้ทันที โหนดจะยังคงตรวจสอบด้วยการตั้งค่าล่าสุดที่ได้รับ', confirmDeleteNode: 'ลบระเบียนของโหนดที่เพิกถอน "{0}" ?\nหายไปเฉพาะแถวระเบียน โหนดจะไม่กลับมา',
     clash_local: 'มีเป้าหมายในเครื่องที่ใช้ชื่อนี้อยู่ที่นี่', clash_synced: 'มีเป้าหมายที่ซิงก์อีกรายการที่ใช้ชื่อนี้อยู่ที่นี่',
     clash_stopped: 'ชื่อนี้เป็นของเป้าหมายที่ถูกหยุดชั่วคราวที่นี่', clash_deleted: 'ชื่อนี้เป็นของเป้าหมายที่ถูกลบที่นี่',
     waiting: 'รอการซิงก์ครั้งแรก', justNow: 'เมื่อสักครู่', codeTTL: 'ใช้ได้เป็นเวลา', codeUses: 'จำนวนครั้งที่เข้าร่วมได้', codeMake: 'สร้างรหัสเข้าร่วม',
@@ -2649,6 +2649,7 @@ function buildModel(d, from, to, intervalSec) {
   const nb = Math.ceil(span / step);
   const acc = Array.from({ length: nb }, () => ({ ms: [], s: 0, r: 0, b: false, ph: [] }));
   const pool = [], samples = [], med = [];
+  out.lossRounds = []; // one entry per round with loss: bars are per round, never pooled
   let sent = 0, recv = 0, bursts = 0, jit = 0, jn = 0;
   for (const r of d.rounds || []) {
     if (!r.s) continue; // could not be measured: not loss, left out of everything
@@ -2666,6 +2667,7 @@ function buildModel(d, from, to, intervalSec) {
       jn++;
     }
     sent += r.s; recv += r.r;
+    if (r.r < r.s) out.lossRounds.push({ t: r.t, loss: (r.s - r.r) / r.s * 100, down: r.r === 0, burst: !!r.b });
   }
   acc.forEach((a, i) => {
     if (!a.s) return;
@@ -2774,14 +2776,20 @@ function drawChart(svg, m, uid, forceMax, height) {
     ticks.push([t, xx]);
     s += `<line x1="${f(xx)}" x2="${f(xx)}" y1="${top}" y2="${bot}" style="stroke:var(--scope-grid);stroke-width:1;opacity:.55"></line>`;
   }
-  // loss bars inside the plot, growing from the floor by loss%; a fully-down
-  // bucket is a full-height red wall; bursts get a diamond on the bar top
+  // Loss bars inside the plot, growing from the floor by loss%, drawn the
+  // vrf-ping way: one thin bar (at most 3px, centred) per round on the raw
+  // tier, so a round that lost everything stands at full height instead of
+  // being diluted into its time bucket. The hourly tier has no rounds left,
+  // so its bucket bars are capped at the same 3px and centred in the bucket.
+  // Bursts get a diamond on the bar top.
   const evs = findEvents(m);
-  for (const b of m.buckets) {
-    if (!(b.loss > 0)) continue;
-    const x0 = x(b.t0), x1 = x(b.t1), bw = Math.max(1.5, x1 - x0);
+  const lossBars = m.lossRounds && m.lossRounds.length
+    ? m.lossRounds.map(r => ({ cx: x(r.t), loss: r.loss, down: r.down, burst: r.burst }))
+    : m.buckets.filter(b => b.loss > 0).map(b => ({ cx: (x(b.t0) + x(b.t1)) / 2, loss: b.loss, down: b.down, burst: b.burst }));
+  for (const b of lossBars) {
+    const bw = 3, x0 = Math.max(L, Math.min(R - bw, b.cx - bw / 2));
     const bh = Math.max(2, Math.min(100, b.loss) / 100 * (bot - top));
-    s += `<rect x="${f(x0)}" y="${f(bot - bh)}" width="${f(bw)}" height="${f(bh)}" style="fill:var(--lossbar);opacity:${b.down ? .55 : .8}"><title>${esc(fmtPct(b.loss))}</title></rect>`;
+    s += `<rect class="loss-bar" x="${f(x0)}" y="${f(bot - bh)}" width="${f(bw)}" height="${f(bh)}" style="fill:var(--lossbar);opacity:${b.down ? .55 : .8}"><title>${esc(fmtPct(b.loss))}</title></rect>`;
     if (b.burst && !b.down) {
       const cx = x0 + bw / 2, cy = bot - bh - 5;
       s += `<path d="M${f(cx)},${f(cy - 4)} L${f(cx + 4)},${f(cy)} L${f(cx)},${f(cy + 4)} L${f(cx - 4)},${f(cy)} Z" style="fill:var(--lossbar)"></path>`;
@@ -3937,6 +3945,7 @@ function renderCluster() {
       else cfg.textContent = n.applied_revision === cluster.revision ? T('upToDate') : T('behind', n.applied_revision);
       const act = el('td', 'act');
       if (info.editable && !n.revoked) act.append(button(T('revoke'), 'danger', () => revokeNode(n)));
+      if (info.editable && n.revoked) act.append(button(T('del'), 'danger', () => deleteNode(n)));
       tr.append(el('td', '', n.name), el('td', 'mono', n.addr || '–'), el('td', 'mono', n.version || '–'), el('td', '', ago(n.last_seen)), cfg, act);
       body.append(tr);
     });
@@ -3963,6 +3972,12 @@ function renderCluster() {
 }
 async function revokeNode(n) {
   if (!confirm(T('confirmRevoke', n.name))) return;
+  try { await sendJSON('DELETE', `/api/cluster/nodes/${n.id}`); await loadCluster(); renderCluster(); }
+  catch (err) { $('codeErr').textContent = err.message; }
+}
+// A revoked node is a tombstone row; deleting it drops only that record.
+async function deleteNode(n) {
+  if (!confirm(T('confirmDeleteNode', n.name))) return;
   try { await sendJSON('DELETE', `/api/cluster/nodes/${n.id}`); await loadCluster(); renderCluster(); }
   catch (err) { $('codeErr').textContent = err.message; }
 }

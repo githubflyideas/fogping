@@ -3,6 +3,18 @@
 All notable changes to fogping are documented here. Releases before this
 file was added are described on the GitHub Releases page.
 
+## 1.9.20 - 2026-12-24
+
+- **Loss bars are drawn per round, thin like vrf-ping.** One bar of at
+  most 3px per round at that round's own loss rate, instead of a wide
+  block per time bucket at the bucket's pooled rate: a round that lost
+  everything now stands at full height. On the hourly tier the bucket
+  bars are capped at the same 3px and centred.
+- **A revoked node's record can be deleted.** In Settings → Cluster a
+  revoked follower gets a Delete button that removes only its record
+  row (the same DELETE again); the node does not come back, and a live
+  node is never deleted by it.
+
 ## 1.9.19 - 2026-12-24
 
 - **The console and the sign-in page speak 17 languages.** Português,
