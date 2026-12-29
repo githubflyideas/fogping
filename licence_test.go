@@ -13,7 +13,7 @@ import (
 func TestLicenceClaimMatchesTheFile(t *testing.T) {
 	file := readSource(t, "LICENSE")
 
-	if !strings.Contains(file, "Apache License 2.0") {
+	if !strings.Contains(file, "Apache License") || !strings.Contains(file, "Version 2.0") {
 		t.Fatalf("LICENSE is not Apache License 2.0 any more; licenceName says %q", licenceName)
 	}
 	if licenceName != "Apache License 2.0" {
